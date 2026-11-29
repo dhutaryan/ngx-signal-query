@@ -20,10 +20,10 @@ declare const dataTagSymbol: unique symbol
  * has this type. Only the type changes: at runtime the key is the array it
  * was written as.
  *
- * {@link QueryClient.getQueryData} and {@link QueryClient.setQueryData} take
- * the data type from such a key, with no generic to write. A generic written
- * out for it is checked: the data the key carries has to fit it, so
- * `<Todo[]>` for a todo's key is an error.
+ * {@link QueryClient.getQueryData}, {@link QueryClient.getQueryState} and
+ * {@link QueryClient.setQueryData} take the data type from such a key, with
+ * no generic to write. A generic written out for it is checked: the data the
+ * key carries has to fit it, so `<Todo[]>` for a todo's key is an error.
  *
  * @typeParam TQueryKey - Type of the key itself.
  * @typeParam TData - Type of the data cached under the key.

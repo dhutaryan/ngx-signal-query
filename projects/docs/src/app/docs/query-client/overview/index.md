@@ -30,6 +30,7 @@ With that one client, it's the same instance everywhere, so a write in one place
 | `invalidateQueries(filters?)` | Mark queries stale so they refetch. See [Query Invalidation](/query-client/query-invalidation). |
 | `refetchQueries(filters?)` | Refetch the queries on screen now, fresh or not. See [Query Invalidation](/query-client/query-invalidation#refetching-without-marking-refetchqueries). |
 | `getQueryData(key)` | Read a cached value synchronously. See [Manual Cache Updates](/query-client/manual-cache-updates). |
+| `getQueryState(key)` | Read a query's state synchronously: its status, data, error and when its data was last updated. See [Manual Cache Updates](/query-client/manual-cache-updates#more-than-the-data-getquerystate). |
 | `setQueryData(key, updater)` | Write to the cache by hand. See [Manual Cache Updates](/query-client/manual-cache-updates). |
 | `cancelQueries(filters?)` | Cancel in-flight fetches. See [Cancellation & Removal](/query-client/cancellation-and-removal). |
 | `removeQueries(filters?)` | Drop queries from the cache entirely. See [Cancellation & Removal](/query-client/cancellation-and-removal). |
@@ -76,7 +77,7 @@ export class TodosComponent {
 
 Clicking to the next page then shows its rows at once, while they refetch in the background. A mutation's `mutate()`, `mutateAsync()` and `reset()`, and a query's `refetch()`, are just as safe in an effect.
 
-The flip side: a read is a **snapshot**. `getQueryData()`, `isFetching()` and `isMutating()` return the value as it is when you call them, and a template, a `computed` or an effect that calls them doesn't update when it changes. For state that updates, use `injectQuery` — with `enabled: false` if you only want to watch what's in the cache — and `injectIsFetching()` / `injectIsMutating()`, or `injectMutationState()` for the writes themselves.
+The flip side: a read is a **snapshot**. `getQueryData()`, `getQueryState()`, `isFetching()` and `isMutating()` return the value as it is when you call them, and a template, a `computed` or an effect that calls them doesn't update when it changes. For state that updates, use `injectQuery` — with `enabled: false` if you only want to watch what's in the cache — and `injectIsFetching()` / `injectIsMutating()`, or `injectMutationState()` for the writes themselves.
 
 ## For loading indicators, prefer the signals
 

@@ -1,4 +1,4 @@
-Usually you let queries fill the cache and invalidation refresh it. But sometimes you want to reach in directly — read the current value, write a new one, or put data there before a query ever asks. Three methods on the client cover it.
+Usually you let queries fill the cache and invalidation refresh it. But sometimes you want to reach in directly — read the current value, write a new one, or put data there before a query ever asks. The client has methods for each.
 
 ## Reading: `getQueryData`
 
@@ -11,6 +11,14 @@ const todos = this.#client.getQueryData<Todo[]>(['todos'])
 This is a one-time read, **not** reactive. It doesn't subscribe, doesn't trigger a fetch, and won't update when the data changes, not even in a template or a `computed`. For live data in a component, use `injectQuery`; reach for `getQueryData` inside imperative code — a mutation hook, an event handler, an effect — where you just need the value as it stands.
 
 > A key written out, as here, carries no type: the generic gives it, `getQueryData<Todo[]>(...)`, and TypeScript takes it on trust, so make sure it matches what the query stores. A key from a `queryOptions()` definition carries its data type: `getQueryData(this.#queries.list().queryKey)` is `Todo[] | undefined` with no generic, and `setQueryData` with it types the updater and rejects data that doesn't fit. See [Query Options](/queries/query-options#the-key-carries-the-data-type).
+
+### More than the data: `getQueryState`
+
+Like `getQueryData`, `getQueryState` reads a snapshot: the query's state, with fields such as `status`, `data`, `error`, `isFetching` and `updatedAt`, when its data was last updated (a component shows it as `dataUpdatedAt()`). It's `undefined` if the cache holds no query for the key. [Initial Data](/queries/initial-data#seeding-with-the-right-timestamp) uses it to seed a query with data as old as the list it comes from:
+
+```ts
+const listUpdatedAt = this.#client.getQueryState(['todos'])?.updatedAt
+```
 
 ## Writing: `setQueryData`
 

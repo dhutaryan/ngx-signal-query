@@ -3769,15 +3769,11 @@ describe('injectQuery', () => {
           queryFn,
           // Older than 10 s? Don't seed: fetch instead.
           initialData: () => {
-            const list = client.getQueryCache().get(['todos'])
+            const list = client.getQueryState<Todo[]>(['todos'])
 
-            if (Date.now() - (list?.state().updatedAt ?? 0) > 10_000) {
-              return undefined
-            }
+            if (Date.now() - (list?.updatedAt ?? 0) > 10_000) return undefined
 
-            return client
-              .getQueryData<Todo[]>(['todos'])
-              ?.find((todo) => todo.id === id())
+            return list?.data?.find((todo) => todo.id === id())
           },
         }),
         1,
@@ -4039,6 +4035,7 @@ describe('injectQuery', () => {
       }))
 
       expect(client.getQueryData(['ph-cache'])).toBeUndefined()
+      expect(client.getQueryState(['ph-cache'])?.status).toBe('pending')
     })
 
     it('keepPreviousData keeps the old page while the next one loads', fakeAsync(() => {
