@@ -375,6 +375,74 @@ describe('QueryClient', () => {
     })
   })
 
+  describe('getQueryState', () => {
+    it('returns undefined for a key the cache holds no query for', () => {
+      expect(client.getQueryState(['todos'])).toBeUndefined()
+    })
+
+    it('reads the state of the query under that very key, not under a longer one', () => {
+      client.setQueryData(['todos', 1], 'a')
+
+      expect(client.getQueryState(['todos'])).toBeUndefined()
+      expect(client.getQueryState(['todos', 1])).toEqual(
+        jasmine.objectContaining({ status: 'success', data: 'a', error: null }),
+      )
+    })
+
+    it('reads the state as it is at each call: a fetch in flight, a failed attempt, the final error, a stale mark', fakeAsync(() => {
+      const attempts: Array<Subject<string>> = []
+      const first = new Error('first')
+      const last = new Error('last')
+
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => {
+            const attempt = new Subject<string>()
+
+            attempts.push(attempt)
+
+            return attempt
+          },
+          retry: 1,
+          retryDelay: 10,
+        })
+        .catch(() => {})
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({ status: 'pending', isFetching: true }),
+      )
+
+      attempts[0].error(first)
+
+      // The retry waits 10 ms: still fetching, with the failure counted.
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          status: 'pending',
+          isFetching: true,
+          failureCount: 1,
+          failureReason: first,
+        }),
+      )
+
+      tick(10)
+      attempts[1].error(last)
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          status: 'error',
+          error: last,
+          isFetching: false,
+          failureCount: 2,
+        }),
+      )
+
+      client.invalidateQueries({ queryKey: ['todos'] })
+
+      expect(client.getQueryState(['todos'])?.isInvalidated).toBe(true)
+    }))
+  })
+
   // query() takes a query's options as they are, such as a queryOptions()
   // definition: what fetching the query needs comes from them, and what only
   // a component does with a query doesn't apply.
@@ -2470,6 +2538,22 @@ describe('QueryClient', () => {
       fixture.detectChanges()
 
       expect(seen).toEqual([['a']])
+    })
+
+    it("getQueryState doesn't re-run the effect when the query's state changes", () => {
+      const seen: unknown[] = []
+
+      client.setQueryData(['todos'], ['a'])
+
+      const { fixture } = inEffect(() =>
+        seen.push(client.getQueryState(['todos'])),
+      )
+
+      client.setQueryData(['todos'], ['a', 'b'])
+      fixture.detectChanges()
+
+      // One run, and the state it read stays as it read it.
+      expect(seen).toEqual([jasmine.objectContaining({ data: ['a'] })])
     })
 
     it("invalidateQueries doesn't re-run the effect when another query enters the cache", () => {

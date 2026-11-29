@@ -10,6 +10,7 @@ import {
   type InfiniteData,
   type QueryClient,
   type QueryKey,
+  type QueryState,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -480,3 +481,43 @@ client.setQueryData(todoQuery.queryKey, (todo: string | undefined) => todo)
 // generic does.
 // @ts-expect-error -- returns a number, not the list
 client.setQueryData(['todos'], (todos: Todo[] | undefined) => todos?.length)
+
+// getQueryState
+
+// The state has the data type the key carries, as getQueryData's data does.
+expectTypeOf(client.getQueryState(todoQuery.queryKey)).toEqualTypeOf<
+  Readonly<QueryState<Todo, Error>> | undefined
+>()
+expectTypeOf(client.getQueryState(todoList.queryKey)).toEqualTypeOf<
+  Readonly<QueryState<InfiniteData<TodoPage, number>, Error>> | undefined
+>()
+
+// A key carries no error type: the error type is Error, even for a
+// definition that gives another, unless the generics give it along with the
+// data type.
+expectTypeOf(client.getQueryState(detail.queryKey)).toEqualTypeOf<
+  Readonly<QueryState<Todo, Error>> | undefined
+>()
+expectTypeOf(
+  client.getQueryState<Todo, ApiError>(detail.queryKey),
+).toEqualTypeOf<Readonly<QueryState<Todo, ApiError>> | undefined>()
+
+// A generic for the data is checked against what the key holds.
+// @ts-expect-error -- the key holds a todo, not a list
+client.getQueryState<Todo[]>(todoQuery.queryKey)
+
+// A key written out carries no type: the generic gives it, and without one
+// the data is unknown.
+expectTypeOf(client.getQueryState<Todo[]>(['todos'])?.data).toEqualTypeOf<
+  Todo[] | undefined
+>()
+expectTypeOf(client.getQueryState(['todos'])?.data).toBeUnknown()
+
+// It's read-only, like the state a cache callback gets: a write there would
+// change the query's state behind its back.
+const todoState = client.getQueryState(todoQuery.queryKey)
+
+if (todoState) {
+  // @ts-expect-error -- read-only
+  todoState.status = 'error'
+}

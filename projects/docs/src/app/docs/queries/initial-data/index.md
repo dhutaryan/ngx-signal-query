@@ -104,12 +104,10 @@ initialData: () =>
     ?.find((todo) => todo.id === this.todoId()),
 
 initialDataUpdatedAt: () =>
-  this.#client.getQueryCache().get(['todos', 'list'])?.state().updatedAt ?? 0,
+  this.#client.getQueryState(['todos', 'list'])?.updatedAt ?? 0,
 ```
 
 Now the detail query only refetches if the list data was itself stale. If the list was fetched two seconds ago and `staleTime` is a minute, no request is made at all.
-
-> There's no `getQueryState()` shorthand yet, so reading another query's `updatedAt` means going through the cache: `client.getQueryCache().get(key)?.state().updatedAt`.
 
 ## Only seed if the source is fresh enough
 
@@ -117,15 +115,13 @@ Sometimes stale is worse than empty — you'd rather show a spinner than a price
 
 ```ts
 initialData: () => {
-  const list = this.#client.getQueryCache().get(['todos', 'list'])
-  const updatedAt = list?.state().updatedAt ?? 0
+  const list = this.#client.getQueryState<Todo[]>(['todos', 'list'])
+  const updatedAt = list?.updatedAt ?? 0
 
   // Older than 10 seconds? Don't seed — fetch properly instead.
   if (Date.now() - updatedAt > 10_000) return undefined
 
-  return this.#client
-    .getQueryData<Todo[]>(['todos', 'list'])
-    ?.find((todo) => todo.id === this.todoId())
+  return list?.data?.find((todo) => todo.id === this.todoId())
 }
 ```
 

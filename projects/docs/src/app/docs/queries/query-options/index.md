@@ -124,7 +124,7 @@ If the definition has an `initialData` that always seeds the query, a spread kee
 
 ## The key carries the data type
 
-A definition's key carries the type of the data cached under it, so `getQueryData` and `setQueryData` take the type from the key, with no generic to write:
+A definition's key carries the type of the data cached under it, so `getQueryData`, `getQueryState` and `setQueryData` take the type from the key, with no generic to write:
 
 ```ts
 const todos = client.getQueryData(queries.list().queryKey)

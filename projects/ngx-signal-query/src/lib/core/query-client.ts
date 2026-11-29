@@ -27,6 +27,7 @@ import type {
   QueryKey,
   QueryMeta,
   QueryOptions,
+  QueryState,
   RetryDelayValue,
   RetryValue,
   StructuralSharingValue,
@@ -402,6 +403,51 @@ export class QueryClient {
    */
   getQueryData<TData>(key: DataTag<QueryKey, TData>): TData | undefined {
     return untracked(() => this.#cache.get<TData>(key)?.state().data)
+  }
+
+  /**
+   * Reads the state of the query cached under a key, such as its `status`,
+   * `data`, `error`, `isFetching` and `updatedAt`, when its data was last
+   * updated (see {@link QueryState}). Returns `undefined` if the cache holds
+   * no query for the key. A snapshot, like {@link QueryClient.getQueryData}:
+   * it doesn't update a template, a `computed` or an effect when the state
+   * changes. For state that updates, use {@link injectQuery}.
+   *
+   * It's the state as the cache holds it, not as a component shows it: while
+   * a key's first load runs, its status is `'pending'`, though a component
+   * may show `placeholderData` meanwhile.
+   *
+   * The data has the type the key carries, as for
+   * {@link QueryClient.getQueryData}. A key carries no error type: the error
+   * type is `Error` unless the generics give another along with the data
+   * type, such as `<Todo, ApiError>`.
+   *
+   * @typeParam TData - Type of the cached data: what the key carries, or the
+   *   generic.
+   * @typeParam TError - Type of the error the query fails with: `Error`, or
+   *   the generic.
+   * @param key - The query key to read.
+   * @returns The query's state, or `undefined`.
+   *
+   * @example
+   * ```ts
+   * // Seeded from the list, the todo is as old as the list
+   * readonly todo = injectQuery(() => ({
+   *   queryKey: ['todos', 'detail', this.id()],
+   *   queryFn: () => this.http.get<Todo>(`/api/todos/${this.id()}`),
+   *   initialData: () =>
+   *     this.#client
+   *       .getQueryData<Todo[]>(['todos', 'list'])
+   *       ?.find((todo) => todo.id === this.id()),
+   *   initialDataUpdatedAt: () =>
+   *     this.#client.getQueryState(['todos', 'list'])?.updatedAt ?? 0,
+   * }))
+   * ```
+   */
+  getQueryState<TData, TError = Error>(
+    key: DataTag<QueryKey, TData>,
+  ): Readonly<QueryState<TData, TError>> | undefined {
+    return untracked(() => this.#cache.get<TData, TError>(key)?.state())
   }
 
   /**
