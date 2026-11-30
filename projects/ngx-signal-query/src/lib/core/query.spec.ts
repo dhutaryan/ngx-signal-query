@@ -70,7 +70,7 @@ describe('Query', () => {
 
     expect(state.status).toBe('pending')
     expect(state.data).toBeUndefined()
-    expect(state.isFetching).toBe(false)
+    expect(state.fetchStatus).toBe('idle')
   })
 
   it('resolves an Observable queryFn to success', () => {
@@ -82,7 +82,7 @@ describe('Query', () => {
 
     expect(state.status).toBe('success')
     expect(state.data).toBe(42)
-    expect(state.isFetching).toBe(false)
+    expect(state.fetchStatus).toBe('idle')
   })
 
   it('allows a new fetch once the previous one has completed', () => {
@@ -103,8 +103,8 @@ describe('Query', () => {
 
     expect(query.state().status).toBe('pending')
     expect(query.state().data).toBeUndefined()
-    // isFetching must not stay stuck true after cancel.
-    expect(query.state().isFetching).toBe(false)
+    // fetchStatus mustn't stay 'fetching' after cancel.
+    expect(query.state().fetchStatus).toBe('idle')
   }))
 
   it('resolves a Promise queryFn to success', fakeAsync(() => {
@@ -117,14 +117,14 @@ describe('Query', () => {
     expect(query.state().data).toBe(7)
   }))
 
-  it('sets isFetching while a Promise is in flight', fakeAsync(() => {
+  it("sets fetchStatus to 'fetching' while a Promise is in flight", fakeAsync(() => {
     const { query } = createQuery<number>()
 
     query.fetch({ queryFn: () => Promise.resolve(1) })
-    expect(query.state().isFetching).toBe(true)
+    expect(query.state().fetchStatus).toBe('fetching')
 
     tick()
-    expect(query.state().isFetching).toBe(false)
+    expect(query.state().fetchStatus).toBe('idle')
   }))
 
   it('ignores a concurrent fetch while one is in flight', fakeAsync(() => {
@@ -150,7 +150,7 @@ describe('Query', () => {
 
     expect(state.status).toBe('error')
     expect(state.error).toBe(err)
-    expect(state.isFetching).toBe(false)
+    expect(state.fetchStatus).toBe('idle')
   })
 
   it('errors when the queryFn completes without emitting', () => {
@@ -181,7 +181,7 @@ describe('Query', () => {
       expect(state.status).toBe('error')
       expect(state.error?.message).toBe(message)
       expect(state.data).toBeUndefined()
-      expect(state.updatedAt).toBe(0)
+      expect(state.dataUpdatedAt).toBe(0)
     })
 
     it('fails the fetch when its Promise resolves undefined', fakeAsync(() => {
@@ -275,7 +275,7 @@ describe('Query', () => {
     expect(query.state().data).toBe(99)
   }))
 
-  it('tracks failureCount and failureReason across retries', fakeAsync(() => {
+  it('tracks fetchFailureCount and fetchFailureReason across retries', fakeAsync(() => {
     const { query } = createQuery<number>()
     const err = new Error('nope')
 
@@ -291,8 +291,8 @@ describe('Query', () => {
 
     expect(state.status).toBe('error')
     expect(state.error).toBe(err)
-    expect(state.failureCount).toBe(3)
-    expect(state.failureReason).toBe(err)
+    expect(state.fetchFailureCount).toBe(3)
+    expect(state.fetchFailureReason).toBe(err)
   }))
 
   // A retry asks for a queryFn again rather than running the first one once
@@ -484,7 +484,7 @@ describe('Query', () => {
       expect(query.state().error?.message).toBe(
         'Query function for ["key"] produced undefined; return null for no data',
       )
-      expect(query.state().failureCount).toBe(1)
+      expect(query.state().fetchFailureCount).toBe(1)
     }))
 
     // Whatever the behavior makes of its requests, a fetch lands data or
@@ -512,7 +512,7 @@ describe('Query', () => {
       expect(query.state().error?.message).toBe(
         'Query function for ["key"] completed without emitting a value',
       )
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
       expect(fetched.error).toBe(query.state().error)
       expect(tasks.held).toBe(0)
     }))
@@ -565,7 +565,7 @@ describe('Query', () => {
 
       expect(query.state().status).toBe('error')
       expect(query.state().error).toBe(error)
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
       expect(fetched?.error).toBe(error)
       expect(tasks.held).toBe(0)
 
@@ -825,7 +825,7 @@ describe('Query', () => {
     it('is none for a new query', () => {
       const { query } = createQuery<number>()
 
-      expect(query.state().fetchDirection).toBeNull()
+      expect(query.state().fetchMeta).toBeNull()
     })
 
     it('is recorded as the fetch starts', () => {
@@ -838,8 +838,8 @@ describe('Query', () => {
 
       expect(query.state()).toEqual(
         jasmine.objectContaining({
-          isFetching: true,
-          fetchDirection: 'forward',
+          fetchStatus: 'fetching',
+          fetchMeta: { fetchMore: { direction: 'forward' } },
         }),
       )
     })
@@ -856,8 +856,8 @@ describe('Query', () => {
       expect(query.state()).toEqual(
         jasmine.objectContaining({
           status: 'error',
-          isFetching: false,
-          fetchDirection: 'backward',
+          fetchStatus: 'idle',
+          fetchMeta: { fetchMore: { direction: 'backward' } },
         }),
       )
     })
@@ -868,7 +868,7 @@ describe('Query', () => {
       query.fetch({ queryFn: () => of(1), direction: 'forward' })
       query.fetch({ queryFn: () => new Subject<number>() })
 
-      expect(query.state().fetchDirection).toBeNull()
+      expect(query.state().fetchMeta).toBeNull()
     })
 
     it('goes back to that of the fetch that failed when the next one is stopped with nothing in its place', () => {
@@ -885,8 +885,8 @@ describe('Query', () => {
       expect(query.state()).toEqual(
         jasmine.objectContaining({
           status: 'error',
-          isFetching: false,
-          fetchDirection: 'forward',
+          fetchStatus: 'idle',
+          fetchMeta: { fetchMore: { direction: 'forward' } },
         }),
       )
     })
@@ -904,7 +904,7 @@ describe('Query', () => {
         { cancelRefetch: true },
       )
 
-      expect(query.state().fetchDirection).toBeNull()
+      expect(query.state().fetchMeta).toBeNull()
     })
 
     it("isn't changed by a fetch that joins the one in flight", () => {
@@ -919,7 +919,9 @@ describe('Query', () => {
         direction: 'backward',
       })
 
-      expect(query.state().fetchDirection).toBe('forward')
+      expect(query.state().fetchMeta).toEqual({
+        fetchMore: { direction: 'forward' },
+      })
     })
 
     it('is handed to the behavior, along with the data the query holds', () => {
@@ -953,9 +955,9 @@ describe('Query', () => {
         jasmine.objectContaining({
           status: 'pending',
           error: null,
-          isFetching: true,
-          failureCount: 0,
-          failureReason: null,
+          fetchStatus: 'fetching',
+          fetchFailureCount: 0,
+          fetchFailureReason: null,
         }),
       )
     })
@@ -973,7 +975,7 @@ describe('Query', () => {
           data: 1,
           status: 'error',
           error,
-          isFetching: true,
+          fetchStatus: 'fetching',
         }),
       )
     })
@@ -1002,9 +1004,9 @@ describe('Query', () => {
         jasmine.objectContaining({
           status: 'error',
           error,
-          failureCount: 1,
-          failureReason: error,
-          isFetching: false,
+          fetchFailureCount: 1,
+          fetchFailureReason: error,
+          fetchStatus: 'idle',
         }),
       )
     })
@@ -1027,7 +1029,7 @@ describe('Query', () => {
       })
 
       // Its first attempt failed, and the retry is waiting.
-      expect(query.state().failureCount).toBe(1)
+      expect(query.state().fetchFailureCount).toBe(1)
 
       query.cancel()
 
@@ -1035,8 +1037,8 @@ describe('Query', () => {
         jasmine.objectContaining({
           status: 'error',
           error: first,
-          failureCount: 2,
-          failureReason: first,
+          fetchFailureCount: 2,
+          fetchFailureReason: first,
         }),
       )
     }))
@@ -1066,7 +1068,7 @@ describe('Query', () => {
           status: 'success',
           data: 5,
           error: null,
-          isFetching: false,
+          fetchStatus: 'idle',
         }),
       )
     })
@@ -1120,7 +1122,7 @@ describe('Query', () => {
 
       expect(query.state().status).toBe('error')
       expect(query.state().error).toBe(error)
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
     }))
 
     it('stops a fetch that its own queryFn cancels while it runs', () => {
@@ -1151,7 +1153,7 @@ describe('Query', () => {
 
       expect(query.state().status).toBe('error')
       expect(query.state().error).toBe(error)
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
     })
   })
 
@@ -1252,7 +1254,7 @@ describe('Query', () => {
       })
       tick(10)
 
-      expect(query.state().failureCount).toBe(2)
+      expect(query.state().fetchFailureCount).toBe(2)
       expect(query.state().dataUpdateCount).toBe(0)
       expect(query.state().errorUpdateCount).toBe(0)
 
@@ -1273,7 +1275,7 @@ describe('Query', () => {
       })
       tick(10)
 
-      expect(query.state().failureCount).toBe(2)
+      expect(query.state().fetchFailureCount).toBe(2)
       expect(query.state().errorUpdateCount).toBe(0)
       expect(query.state().errorUpdatedAt).toBe(0)
 
@@ -1484,7 +1486,7 @@ describe('Query', () => {
           state: jasmine.objectContaining({
             status: 'success',
             data: 1,
-            isFetching: false,
+            fetchStatus: 'idle',
           }),
           held: 0,
         },
@@ -1502,7 +1504,7 @@ describe('Query', () => {
           state: jasmine.objectContaining({
             status: 'error',
             error,
-            isFetching: false,
+            fetchStatus: 'idle',
           }),
           held: 0,
         },
@@ -1519,7 +1521,7 @@ describe('Query', () => {
         {
           state: jasmine.objectContaining({
             status: 'pending',
-            isFetching: false,
+            fetchStatus: 'idle',
           }),
           held: 0,
         },
@@ -1613,7 +1615,7 @@ describe('Query', () => {
 
       expect(query.state().data).toBe(5)
       expect(query.state().status).toBe('success')
-      expect(query.state().updatedAt).toBeGreaterThan(0)
+      expect(query.state().dataUpdatedAt).toBeGreaterThan(0)
     })
   })
 
@@ -1625,7 +1627,7 @@ describe('Query', () => {
 
       expect(query.state().status).toBe('success')
       expect(query.state().data).toBe(1)
-      expect(query.state().updatedAt).toBe(0)
+      expect(query.state().dataUpdatedAt).toBe(0)
     })
 
     it('is immediately stale when seeded with updatedAt 0', () => {
@@ -1756,7 +1758,7 @@ describe('Query', () => {
       // Unsubscribed, so an HttpClient request would be aborted.
       expect(response.observed).toBe(false)
       expect(query.state().status).toBe('pending')
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
     })
 
     it('lets a promise fetch in flight land when the last observer leaves', fakeAsync(() => {
@@ -1768,7 +1770,7 @@ describe('Query', () => {
       query.removeObserver(observer)
 
       // Its request runs to the end anyway.
-      expect(query.state().isFetching).toBe(true)
+      expect(query.state().fetchStatus).toBe('fetching')
 
       tick()
 
@@ -1815,7 +1817,11 @@ describe('Query', () => {
 
       // It fails at once, with no wait for a retry.
       expect(query.state()).toEqual(
-        jasmine.objectContaining({ status: 'error', error, isFetching: false }),
+        jasmine.objectContaining({
+          status: 'error',
+          error,
+          fetchStatus: 'idle',
+        }),
       )
 
       tick(100)
@@ -1836,7 +1842,7 @@ describe('Query', () => {
       tick(50)
       query.removeObserver(observer)
 
-      expect(query.state().isFetching).toBe(true)
+      expect(query.state().fetchStatus).toBe('fetching')
 
       tick(50)
 
@@ -1845,8 +1851,8 @@ describe('Query', () => {
         jasmine.objectContaining({
           status: 'error',
           error,
-          failureCount: 1,
-          isFetching: false,
+          fetchFailureCount: 1,
+          fetchStatus: 'idle',
         }),
       )
     }))
@@ -2111,7 +2117,7 @@ describe('Query', () => {
 
       query.addObserver(stubObserver())
       expect(query.refetchIfActive()).toBeUndefined()
-      expect(query.state().isFetching).toBe(false)
+      expect(query.state().fetchStatus).toBe('idle')
     })
 
     it('fetches as the first observer that wants the query fetched says', () => {
@@ -2250,7 +2256,7 @@ describe('Query', () => {
       query.onOnline()
 
       expect(fetchOptions).not.toHaveBeenCalled()
-      expect(query.state().isFetching).toBe(true)
+      expect(query.state().fetchStatus).toBe('fetching')
     })
 
     it('goes by refetchOnWindowFocus on focus and by refetchOnReconnect on reconnect', () => {

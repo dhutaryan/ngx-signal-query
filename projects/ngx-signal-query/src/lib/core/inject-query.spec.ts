@@ -401,6 +401,95 @@ describe('injectQuery', () => {
     expect(result.failureReason()).toBeNull()
   }))
 
+  it('goes on counting the attempts of a fetch that retries while data is written by hand', fakeAsync(() => {
+    const errors = [new Error('first'), new Error('second')]
+    const { queryFn, fail } = requests<string>()
+    const { result } = mount(() => ({
+      queryKey: ['f'],
+      queryFn,
+      retry: 2,
+      retryDelay: 10,
+    }))
+
+    fail(errors[0])
+    tick(10)
+    client.setQueryData(['f'], 'written')
+
+    // The write shows, and the fetch that it didn't end keeps its count.
+    expect(result.data()).toBe('written')
+    expect(result.failureCount()).toBe(1)
+    expect(result.failureReason()).toBe(errors[0])
+
+    fail(errors[1])
+    tick(10)
+
+    expect(result.failureCount()).toBe(2)
+    expect(result.failureReason()).toBe(errors[1])
+  }))
+
+  it('keeps the failures of the latest fetch when data is written by hand after it', () => {
+    const error = new Error('down')
+    const { queryFn, fail } = requests<string>()
+    const { result } = mount(() => ({
+      queryKey: ['f'],
+      queryFn,
+      retry: false,
+    }))
+
+    fail(error)
+    client.setQueryData(['f'], 'written')
+
+    // The write clears the error that the query shows, not what its fetch
+    // went through.
+    expect(result.error()).toBeNull()
+    expect(result.failureCount()).toBe(1)
+    expect(result.failureReason()).toBe(error)
+  })
+
+  it('keeps the failures of the latest fetch when initialData seeds the query after it', () => {
+    const error = new Error('down')
+    const { queryFn, fail } = requests<string>()
+
+    mount(() => ({ queryKey: ['f'], queryFn, retry: false }))
+    fail(error)
+
+    const { result } = mount(() => ({
+      queryKey: ['f'],
+      queryFn,
+      retry: false,
+      initialData: 'seed',
+      staleTime: Infinity,
+    }))
+
+    expect(result.data()).toBe('seed')
+    expect(result.failureCount()).toBe(1)
+    expect(result.failureReason()).toBe(error)
+  })
+
+  it('keeps the failures of a fetch that data was written during, once that fetch is cancelled', fakeAsync(() => {
+    const error = new Error('first')
+    const { queryFn, fail, resolve } = requests<string>()
+    const { result } = mount(() => ({
+      queryKey: ['f'],
+      queryFn,
+      retry: 1,
+      retryDelay: 10,
+    }))
+
+    resolve('a')
+    void result.refetch()
+    fail(error)
+    client.setQueryData(['f'], 'written')
+    client.cancelQueries({ queryKey: ['f'] })
+
+    // Back to how it was once the write was made: the written data, and the
+    // failure of the fetch that it was made during.
+    expect(result.data()).toBe('written')
+    expect(result.status()).toBe('success')
+    expect(result.failureCount()).toBe(1)
+    expect(result.failureReason()).toBe(error)
+  }))
+
   it('uses the first value of a stream and lets go of it', () => {
     const stream = new Subject<string>()
     const { fixture, result } = mount(() => ({
@@ -2245,7 +2334,7 @@ describe('injectQuery', () => {
         expect(cancelled()).toBe(1)
         expect(inFlight()).toBe(0)
         expect(client.getQueryCache().get(['todos'])?.state()).toEqual(
-          jasmine.objectContaining({ status: 'pending', isFetching: false }),
+          jasmine.objectContaining({ status: 'pending', fetchStatus: 'idle' }),
         )
       })
 
@@ -2420,7 +2509,7 @@ describe('injectQuery', () => {
           jasmine.objectContaining({
             status: 'error',
             error,
-            isFetching: false,
+            fetchStatus: 'idle',
           }),
         )
 
@@ -2455,8 +2544,8 @@ describe('injectQuery', () => {
           jasmine.objectContaining({
             status: 'error',
             error,
-            failureCount: 1,
-            isFetching: false,
+            fetchFailureCount: 1,
+            fetchStatus: 'idle',
           }),
         )
       }))
@@ -2486,9 +2575,9 @@ describe('injectQuery', () => {
           jasmine.objectContaining({
             status: 'error',
             error,
-            failureCount: 2,
-            failureReason: error,
-            isFetching: false,
+            fetchFailureCount: 2,
+            fetchFailureReason: error,
+            fetchStatus: 'idle',
           }),
         )
       }))
@@ -2572,7 +2661,7 @@ describe('injectQuery', () => {
           jasmine.objectContaining({
             status: 'pending',
             error: null,
-            isFetching: false,
+            fetchStatus: 'idle',
           }),
         )
       }))
@@ -3771,7 +3860,8 @@ describe('injectQuery', () => {
           initialData: () => {
             const list = client.getQueryState<Todo[]>(['todos'])
 
-            if (Date.now() - (list?.updatedAt ?? 0) > 10_000) return undefined
+            if (Date.now() - (list?.dataUpdatedAt ?? 0) > 10_000)
+              return undefined
 
             return list?.data?.find((todo) => todo.id === id())
           },
@@ -5366,6 +5456,50 @@ describe('injectQuery', () => {
       tick(500)
       expect(queryFn).toHaveBeenCalledTimes(1)
       flush()
+    }))
+
+    it('hands the interval function the state that getQueryState() reads', fakeAsync(() => {
+      const same: boolean[] = []
+      const { fixture } = mount(() => ({
+        queryKey: ['p'],
+        queryFn: () => of(1),
+        refetchInterval: ({ state }) => {
+          same.push(state === client.getQueryState(['p']))
+
+          return false
+        },
+      }))
+
+      fixture.detectChanges()
+
+      expect(same.length).toBeGreaterThan(0)
+      expect(same.every(Boolean)).toBeTrue()
+
+      fixture.destroy()
+    }))
+
+    it('stops polling once a poll fails, when the interval function reads fetchFailureCount', fakeAsync(() => {
+      const { queryFn, fail, resolve } = requests<string>()
+      const { fixture } = mount(() => ({
+        queryKey: ['p'],
+        queryFn,
+        retry: false,
+        // Poll until a fetch fails.
+        refetchInterval: ({ state }) =>
+          state.fetchFailureCount > 0 ? false : 100,
+      }))
+
+      resolve('first')
+      elapse(100, fixture)
+
+      expect(queryFn).toHaveBeenCalledTimes(2)
+
+      fail(new Error('down'))
+      elapse(500, fixture)
+
+      expect(queryFn).toHaveBeenCalledTimes(2)
+
+      fixture.destroy()
     }))
 
     it("retries a poll that fails as the component's retry says", fakeAsync(() => {
@@ -7908,14 +8042,14 @@ describe('injectQuery', () => {
       const query = client.getQueryCache().get(['item', 1])!
 
       expect(request).toHaveBeenCalledTimes(1)
-      expect(query.state().failureReason).toBe(serverError)
+      expect(query.state().fetchFailureReason).toBe(serverError)
 
       // During the first wait, sign-out invalidates the component's options.
       fixture.componentInstance.item.set(null)
       tick(100)
 
       expect(request).toHaveBeenCalledTimes(2)
-      expect(query.state().failureReason).toBe(serverError)
+      expect(query.state().fetchFailureReason).toBe(serverError)
 
       tick(100)
 
@@ -7923,9 +8057,9 @@ describe('injectQuery', () => {
       expect(query.state()).toEqual(
         jasmine.objectContaining({
           status: 'error',
-          isFetching: false,
-          failureCount: 3,
-          failureReason: serverError,
+          fetchStatus: 'idle',
+          fetchFailureCount: 3,
+          fetchFailureReason: serverError,
           error: serverError,
         }),
       )

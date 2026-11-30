@@ -19,18 +19,17 @@ import {
   applyInitialData,
   fetchedCount,
   type FetchArgs,
-  type InternalQueryState,
   type Query,
   type QuerySubscriber,
 } from './query'
 import type {
   DefaultedQueryOptions,
-  FetchStatus,
   PlaceholderDataFunction,
   QueryFunction,
   QueryKey,
   QueryOptions,
   QueryResult,
+  QueryState,
   QueryStatus,
 } from './types'
 import { hashKey, isValidTimeout } from './utils'
@@ -102,7 +101,7 @@ export interface QueryObserver<
 > {
   result: QueryResult<TData, TError>
   destroy: () => void
-  state: Signal<InternalQueryState<TData, TError>>
+  state: Signal<Readonly<QueryState<TData, TError>>>
   /**
    * The options that the effects go by, with the defaults filled in. Reading
    * it throws while optionsFn throws.
@@ -554,7 +553,7 @@ export function createQueryObserver<
   // for any reason (another observer's poll, refetch(), an invalidation) or a
   // cache write pushes the next poll back. However many observers poll a key,
   // it's fetched once per interval. Unlike TanStack, the wait counts from
-  // updatedAt, the last response or cache write, not from any change of
+  // dataUpdatedAt, the last response or cache write, not from any change of
   // state: a fetch that starts or fails doesn't push it back.
   track((onCleanup) => {
     const q = query()
@@ -605,7 +604,7 @@ export function createQueryObserver<
     // ignoreChangesOutsideZone doesn't see that a poll is in flight.
     onCleanup(
       zone.runOutsideAngular(() =>
-        startPolling(ms, () => q.state().updatedAt, poll),
+        startPolling(ms, () => q.state().dataUpdatedAt, poll),
       ),
     )
   })
@@ -644,27 +643,28 @@ export function createQueryObserver<
     data: computed(() => resolved().data),
     // Read from the query, unlike data(): a placeholder isn't the query's data
     // and has no time, so this stays 0 while one shows. The query stamps
-    // updatedAt only along with data, so it's 0 while there's none.
-    dataUpdatedAt: computed(() => query().state().updatedAt),
+    // dataUpdatedAt only along with data, so it's 0 while there's none.
+    dataUpdatedAt: computed(() => query().state().dataUpdatedAt),
     status: computed(() => resolved().status),
     error: computed(() => query().state().error),
     errorUpdatedAt: computed(() => query().state().errorUpdatedAt),
     errorUpdateCount: computed(() => query().state().errorUpdateCount),
-    isFetching: computed(() => query().state().isFetching),
-    // Nothing waits for the network, so a fetch is never 'paused'.
-    fetchStatus: computed(
-      (): FetchStatus => (query().state().isFetching ? 'fetching' : 'idle'),
-    ),
+    isFetching: computed(() => query().state().fetchStatus === 'fetching'),
+    fetchStatus: computed(() => query().state().fetchStatus),
     // A fetch in flight with no data to show: the first one, or a new attempt
     // after a failure. An active placeholder counts as data — the UI shows it,
     // not a loading state.
     isLoading: computed(
-      () => query().state().isFetching && resolved().status === 'pending',
+      () =>
+        query().state().fetchStatus === 'fetching' &&
+        resolved().status === 'pending',
     ),
     // A fetch in flight with data to show, a placeholder included: the
     // fetches that isLoading leaves out.
     isRefetching: computed(
-      () => query().state().isFetching && resolved().status !== 'pending',
+      () =>
+        query().state().fetchStatus === 'fetching' &&
+        resolved().status !== 'pending',
     ),
     isPending: computed(() => resolved().status === 'pending'),
     isSuccess: computed(() => resolved().status === 'success'),
@@ -693,8 +693,8 @@ export function createQueryObserver<
         turnedTo?.q === q && fetchedCount(q.state()) > turnedTo.fetchedCount
       )
     }),
-    failureCount: computed(() => query().state().failureCount),
-    failureReason: computed(() => query().state().failureReason),
+    failureCount: computed(() => query().state().fetchFailureCount),
+    failureReason: computed(() => query().state().fetchFailureReason),
     // Force a fresh fetch regardless of staleTime and enabled (explicit user
     // intent — get current data): a fetch in flight is replaced, or, with no
     // data yet, let land first (see Query#refetch). However the fetch ends,

@@ -13,7 +13,10 @@ export function createQuery<TData, TError = Error, TQueryFnData = TData>(
   // many are still held.
   const tasks = {
     held: 0,
-    removals: [] as Array<{ state: QueryState<TData, TError>; held: number }>,
+    removals: [] as Array<{
+      state: Readonly<QueryState<TData, TError>>
+      held: number
+    }>,
   }
   const query: Query<TData, TError, TQueryFnData> = new Query<
     TData,

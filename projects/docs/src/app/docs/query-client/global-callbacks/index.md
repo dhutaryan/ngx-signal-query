@@ -45,7 +45,7 @@ The last argument is the query as the fetch left it:
 | --- | --- |
 | `queryKey` | The query's key. |
 | `queryHash` | The key's hash, which the cache keeps the query under. |
-| `state` | The query's state: `data`, `status`, `error`, `failureCount` and the rest of `QueryState`. |
+| `state` | The query's state: `data`, `status`, `error`, `fetchFailureCount` and the rest of `QueryState`. |
 | `meta` | The `meta` of the options that the fetch ran with; see [`meta`](#meta) below. |
 
 It stays as it is: read it later, and it still shows the query as the fetch left it.

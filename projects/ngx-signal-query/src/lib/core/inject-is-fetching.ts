@@ -56,7 +56,7 @@ export function injectIsFetching(
     const current = typeof filters === 'function' ? filters() : filters
     const fetching = cache
       .findAll(current)
-      .filter((query) => query.state().isFetching)
+      .filter((query) => query.state().fetchStatus === 'fetching')
 
     return fetching.length
   })

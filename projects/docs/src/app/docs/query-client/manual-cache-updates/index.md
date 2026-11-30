@@ -14,10 +14,10 @@ This is a one-time read, **not** reactive. It doesn't subscribe, doesn't trigger
 
 ### More than the data: `getQueryState`
 
-Like `getQueryData`, `getQueryState` reads a snapshot: the query's state, with fields such as `status`, `data`, `error`, `isFetching` and `updatedAt`, when its data was last updated (a component shows it as `dataUpdatedAt()`). It's `undefined` if the cache holds no query for the key. [Initial Data](/queries/initial-data#seeding-with-the-right-timestamp) uses it to seed a query with data as old as the list it comes from:
+Like `getQueryData`, `getQueryState` reads a snapshot: the query's state, with fields such as `status`, `data`, `error`, `fetchStatus` and `dataUpdatedAt`, when its data was last updated. The fields have TanStack Query's names. The names the state had before, `updatedAt`, `isFetching`, `failureCount` and `failureReason`, still work until 2.0, marked deprecated. It's `undefined` if the cache holds no query for the key. [Initial Data](/queries/initial-data#seeding-with-the-right-timestamp) uses it to seed a query with data as old as the list it comes from:
 
 ```ts
-const listUpdatedAt = this.#client.getQueryState(['todos'])?.updatedAt
+const listUpdatedAt = this.#client.getQueryState(['todos'])?.dataUpdatedAt
 ```
 
 ## Writing: `setQueryData`

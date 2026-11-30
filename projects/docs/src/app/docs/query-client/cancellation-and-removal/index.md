@@ -11,7 +11,7 @@ this.#client.cancelQueries({ queryKey: ['todos'] })
 
 Because a query's `queryFn` is usually an `HttpClient` `Observable`, cancelling unsubscribes and the underlying HTTP request is genuinely aborted, and so is a `fetch()` made with the `signal` the query function is handed (see [Query Functions](/queries/query-functions#cancellation-observable-or-promise)). Afterwards `isFetching()` for those queries drops back to `false`. A promise made without the signal still runs to the end, but its response is ignored.
 
-Each query goes back to how it was before the fetch started. That shows when a query that failed was being tried again: it's back in `'error'` with the same `error()`, `failureCount()` and `failureReason()`, rather than stuck in a loading state with nothing in flight. What changed in the cache meanwhile stays: data written with `setQueryData`, and a stale mark from `invalidateQueries`, so the query still refetches the next time a component shows it.
+Each query goes back to how it was before the fetch started, or, for a refetch that replaced a fetch still in flight, before that fetch started. That shows when a query that failed was being tried again: it's back in `'error'` with the same `error()`, `failureCount()` and `failureReason()`, rather than stuck in a loading state with nothing in flight. What changed in the cache meanwhile stays: data written with `setQueryData`, along with the `failureCount()` and `failureReason()` that the fetch had reached at the write, and a stale mark from `invalidateQueries`, so the query still refetches the next time a component shows it.
 
 The main use is guarding an optimistic update: cancel before you write to the cache, so a refetch already on its way can't land on top of your optimistic data and clobber it. That's covered in [Optimistic Updates](/mutations/optimistic-updates).
 
@@ -105,3 +105,7 @@ try {
 | `cancelQueries` | yes | no | stop a fetch you don't want |
 | `removeQueries` | no | no | some data should be gone (cleanup) |
 | `clear` | no | no | everything should be gone, mutations too (logout) |
+
+## A note if you're coming from TanStack Query
+
+- **Cancelling a refetch that replaced a fetch in flight goes back to before both.** TanStack goes back to the state as the refetch started, which holds the failed attempts and the page direction of the fetch that it replaced. So when a refetch of a list fails, a next page is asked for, and a refetch replaces it, cancelling that refetch leaves `isFetchNextPageError()` `true` there, for the error that the refetch of the list left. Here the list reads as it did before the next page was asked for: `isRefetchError()` is `true`.

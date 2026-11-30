@@ -1,9 +1,10 @@
 import { type Injector, computed } from '@angular/core'
 
 import { infiniteQueryBehavior, pageParamFor } from './infinite-query-behavior'
-import { type FetchDirection, fetchArgsOf } from './query'
+import { fetchArgsOf } from './query'
 import { createQueryObserver } from './query-observer'
 import type {
+  FetchDirection,
   InfiniteData,
   InfiniteQueryOptions,
   InfiniteQueryResult,
@@ -56,9 +57,13 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
     InfiniteQueryResult<TPage, TError, TPageParam>['fetchNextPage']
   > => {
     const fetched = asObserver(({ q, options, args, by }) => {
-      const { data, isFetching } = q.state()
+      const { data, fetchStatus } = q.state()
 
-      if (data === undefined || data.pages.length === 0 || isFetching) {
+      if (
+        data === undefined ||
+        data.pages.length === 0 ||
+        fetchStatus === 'fetching'
+      ) {
         return q.fetch(args, { by })
       }
 
@@ -83,15 +88,17 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
       )
     })
 
-  // What the fetch in flight is for, or the one that failed, as the query
-  // records it for every component showing it (see
-  // InternalQueryState.fetchDirection).
+  // Which way the fetch in flight adds a page, or the one that failed, as
+  // the query records it for every component showing it (see
+  // QueryState.fetchMeta).
+  const fetchDirection = computed(() => state().fetchMeta?.fetchMore?.direction)
   const isFetchingPage = (direction: FetchDirection) =>
-    computed(() => state().isFetching && state().fetchDirection === direction)
-  const isFetchPageError = (direction: FetchDirection) =>
     computed(
-      () => state().status === 'error' && state().fetchDirection === direction,
+      () =>
+        state().fetchStatus === 'fetching' && fetchDirection() === direction,
     )
+  const isFetchPageError = (direction: FetchDirection) =>
+    computed(() => state().status === 'error' && fetchDirection() === direction)
   const isFetchingNextPage = isFetchingPage('forward')
   const isFetchingPreviousPage = isFetchingPage('backward')
   const isFetchNextPageError = isFetchPageError('forward')

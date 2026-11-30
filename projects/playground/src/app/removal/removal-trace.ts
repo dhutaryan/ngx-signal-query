@@ -41,13 +41,17 @@ export function shown(result: QueryResult<string>): string {
 /** What a cache entry holds, the way shown() puts it. */
 export function held(state: QueryState<unknown, unknown>): string {
   return (
-    (state.data as string | undefined) ?? (state.isFetching ? 'loading…' : '—')
+    (state.data as string | undefined) ??
+    (state.fetchStatus === 'fetching' ? 'loading…' : '—')
   )
 }
 
 /** held(), plus what the entry is doing: fetching, or marked invalidated. */
 export function describe(state: QueryState<unknown, unknown>): string {
-  const busy = state.isFetching && state.data !== undefined ? 'fetching' : null
+  const busy =
+    state.fetchStatus === 'fetching' && state.data !== undefined
+      ? 'fetching'
+      : null
   const marked = state.isInvalidated ? 'invalidated' : null
 
   return [held(state), busy, marked].filter(Boolean).join(' · ')

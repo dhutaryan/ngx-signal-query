@@ -195,33 +195,114 @@ export type QueryStatus = 'pending' | 'success' | 'error'
  */
 export type FetchStatus = 'fetching' | 'paused' | 'idle'
 
-/** Full state snapshot of a query (the reactive source behind {@link QueryResult}). */
+/**
+ * Which way a fetch adds a page to the pages that an infinite query holds:
+ * `'forward'` adds the next one, `'backward'` the one before the first.
+ */
+export type FetchDirection = 'forward' | 'backward'
+
+/**
+ * What the latest fetch of a query was for, as
+ * {@link QueryState.fetchMeta} holds it: `fetchMore` says which way it adds
+ * a page to an infinite query.
+ */
+export type FetchMeta = {
+  fetchMore?: { direction: FetchDirection }
+}
+
+/**
+ * A query's state, as {@link QueryClient.getQueryState}, a cache callback
+ * (see {@link withQueryCache}) and a `refetchInterval` function get it. Its
+ * fields have TanStack Query's names; four older names stay, deprecated,
+ * until 2.0.
+ */
 export interface QueryState<TData, TError = Error> {
   /** Last successfully resolved data, or `undefined` before the first success. */
   data: TData | undefined
+  /**
+   * When the data was last updated, as a timestamp in ms: when the last
+   * response landed or `setQueryData` wrote it; for `initialData`, its
+   * `initialDataUpdatedAt`, or when it was seeded. `0` while there is no
+   * data.
+   */
+  dataUpdatedAt: number
+  /**
+   * How many times data has landed in the query: a fetch's response or a
+   * `setQueryData` write. `initialData` doesn't count.
+   */
+  dataUpdateCount: number
   /** Current {@link QueryStatus}. */
   status: QueryStatus
   /**
    * The error the last fetch failed with, or `null`. A query with no data
    * clears it when it fetches again; one with data keeps it until the next
-   * response.
+   * response, or a `setQueryData` write, which leaves `fetchFailureCount`
+   * and `fetchFailureReason` as they are.
    */
   error: TError | null
-  /** Whether a fetch is currently in flight. */
-  isFetching: boolean
   /**
-   * Whether the query has been marked stale via `invalidateQueries`. A fetch
-   * that gets all of the query's data again after the invalidation clears it
-   * as it lands, and so does a `setQueryData` write. A page that an infinite
-   * query adds to pages read before the invalidation doesn't.
+   * When a fetch of the query last failed, as a timestamp in ms: once the
+   * fetch gave up, after its retries. `0` while none has. A fetch that
+   * succeeds later leaves it as it is, and so does one that is cancelled.
+   */
+  errorUpdatedAt: number
+  /**
+   * How many fetches of the query have failed, each counted once, after its
+   * retries. A fetch that succeeds or is cancelled leaves it as it is.
+   */
+  errorUpdateCount: number
+  /**
+   * `'fetching'` while a fetch is in flight, `'idle'` while none is (see
+   * {@link FetchStatus}).
+   */
+  fetchStatus: FetchStatus
+  /**
+   * How many attempts of the latest fetch have failed so far, retries
+   * included: back to `0` once it succeeds. A cancelled fetch puts back the
+   * count from before it (see {@link QueryClient.cancelQueries}).
+   */
+  fetchFailureCount: number
+  /**
+   * The error of the latest fetch's last failed attempt: `null` while none
+   * has failed, and once the fetch succeeds. A cancelled fetch puts back the
+   * one from before it (see {@link QueryClient.cancelQueries}).
+   */
+  fetchFailureReason: TError | null
+  /**
+   * Which way the latest fetch went, for an infinite query:
+   * `{ fetchMore: { direction: 'forward' } }` for the next page, with
+   * `'backward'` as the direction for the previous one; `null` for a fetch
+   * that adds no page, such as a first load or a refetch. It stays once the
+   * fetch lands or fails; a cancelled fetch puts back the one from before it
+   * (see {@link QueryClient.cancelQueries}).
+   */
+  fetchMeta: FetchMeta | null
+  /**
+   * Whether the query is marked stale: by `invalidateQueries`, or by a fetch
+   * that failed, until the query is back in `'success'`. An invalidation's
+   * mark is cleared by a fetch that gets all of the query's data again after
+   * it, or by a `setQueryData` write; a page that an infinite query adds to
+   * pages read before the invalidation doesn't clear it.
    */
   isInvalidated: boolean
-  /** Number of consecutive failed attempts in the current fetch. */
-  failureCount: number
-  /** Error of the most recent failed attempt, or `null`. */
-  failureReason: TError | null
-  /** Timestamp (ms) of the last successful update; `0` if never. */
+  /**
+   * @deprecated Use `dataUpdatedAt`, the same timestamp; this name goes in 2.0.
+   */
   updatedAt: number
+  /**
+   * @deprecated Use `fetchStatus`, which is `'fetching'` while this is
+   * `true`; this name goes in 2.0.
+   */
+  isFetching: boolean
+  /**
+   * @deprecated Use `fetchFailureCount`, the same count; this name goes in 2.0.
+   */
+  failureCount: number
+  /**
+   * @deprecated Use `fetchFailureReason`, the same error; this name goes in
+   * 2.0.
+   */
+  failureReason: TError | null
 }
 
 /**
@@ -287,7 +368,7 @@ export type RefetchIntervalValue<TData, TError> =
   | number
   | false
   | ((query: {
-      state: QueryState<TData, TError>
+      state: Readonly<QueryState<TData, TError>>
     }) => number | false | undefined)
 
 /**
@@ -641,9 +722,15 @@ export type QueryResult<TData, TError = Error> = {
    * the query.
    */
   isFetchedAfterMount: Signal<boolean>
-  /** Consecutive failures in the current fetch. */
+  /**
+   * How many attempts of the latest fetch have failed so far, retries
+   * included: back to `0` once it succeeds.
+   */
   failureCount: Signal<number>
-  /** Error of the most recent failed attempt, or `null`. */
+  /**
+   * The error of the latest fetch's last failed attempt: `null` while none
+   * has failed, and once the fetch succeeds.
+   */
   failureReason: Signal<TError | null>
   /**
    * Forces a fresh fetch. A fetch already in flight is cancelled, or, while

@@ -20,7 +20,7 @@ interface TransferredQuery {
   // key back as a plain object, which hashes differently.
   hash: string
   data: unknown
-  updatedAt: number
+  dataUpdatedAt: number
   isInvalidated?: boolean
   // Left out while 0, which a query in the browser starts from anyway.
   dataUpdateCount?: number
@@ -74,7 +74,7 @@ function dehydrate(cache: QueryCache): TransferredQuery[] {
     const {
       status,
       data,
-      updatedAt,
+      dataUpdatedAt,
       isInvalidated,
       dataUpdateCount,
       errorUpdateCount,
@@ -94,7 +94,7 @@ function dehydrate(cache: QueryCache): TransferredQuery[] {
         key: query.key,
         hash: query.queryHash,
         data,
-        updatedAt,
+        dataUpdatedAt,
         ...(isInvalidated && { isInvalidated }),
         ...(dataUpdateCount > 0 && { dataUpdateCount }),
         ...(errorUpdateCount > 0 && { errorUpdateCount, errorUpdatedAt }),
@@ -116,7 +116,7 @@ function hydrate(
     key,
     hash,
     data,
-    updatedAt,
+    dataUpdatedAt,
     isInvalidated,
     dataUpdateCount = 0,
     errorUpdateCount = 0,
@@ -125,7 +125,7 @@ function hydrate(
     const query = cache.getOrCreate(key, gcTime, hash)
 
     query.restore(data, {
-      updatedAt,
+      dataUpdatedAt,
       dataUpdateCount,
       errorUpdateCount,
       errorUpdatedAt,
