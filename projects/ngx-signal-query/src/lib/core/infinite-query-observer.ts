@@ -92,18 +92,36 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
     computed(
       () => state().status === 'error' && state().fetchDirection === direction,
     )
+  const isFetchingNextPage = isFetchingPage('forward')
+  const isFetchingPreviousPage = isFetchingPage('backward')
+  const isFetchNextPageError = isFetchPageError('forward')
+  const isFetchPreviousPageError = isFetchPageError('backward')
 
   return {
     result: {
       ...result,
+      // A fetch of a page, and its failure, have signals of their own: these
+      // two are about a refetch of the list.
+      isRefetching: computed(
+        () =>
+          result.isRefetching() &&
+          !isFetchingNextPage() &&
+          !isFetchingPreviousPage(),
+      ),
+      isRefetchError: computed(
+        () =>
+          result.isRefetchError() &&
+          !isFetchNextPageError() &&
+          !isFetchPreviousPageError(),
+      ),
       fetchNextPage: () => fetchPage('forward'),
       fetchPreviousPage: () => fetchPage('backward'),
       hasNextPage: hasPage('forward'),
       hasPreviousPage: hasPage('backward'),
-      isFetchingNextPage: isFetchingPage('forward'),
-      isFetchingPreviousPage: isFetchingPage('backward'),
-      isFetchNextPageError: isFetchPageError('forward'),
-      isFetchPreviousPageError: isFetchPageError('backward'),
+      isFetchingNextPage,
+      isFetchingPreviousPage,
+      isFetchNextPageError,
+      isFetchPreviousPageError,
     },
     destroy,
   }

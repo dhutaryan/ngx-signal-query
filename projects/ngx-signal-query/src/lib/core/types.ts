@@ -188,6 +188,13 @@ export interface InfinitePageOptions<TPage, TPageParam> {
  */
 export type QueryStatus = 'pending' | 'success' | 'error'
 
+/**
+ * What a query's fetch is doing: `'fetching'` while one is in flight,
+ * `'idle'` while none is. `'paused'` is part of the type, but never set: no
+ * fetch waits for the network.
+ */
+export type FetchStatus = 'fetching' | 'paused' | 'idle'
+
 /** Full state snapshot of a query (the reactive source behind {@link QueryResult}). */
 export interface QueryState<TData, TError = Error> {
   /** Last successfully resolved data, or `undefined` before the first success. */
@@ -547,27 +554,76 @@ export type QueryResult<TData, TError = Error> = {
    * refetches.
    */
   error: Signal<TError | null>
+  /**
+   * When a fetch of the query last failed, whoever made it, as a timestamp in
+   * ms: once the fetch gave up, after its retries, not at each failed
+   * attempt. `0` while none has. A fetch that succeeds later leaves it as it
+   * is, and so does one that is cancelled.
+   */
+  errorUpdatedAt: Signal<number>
+  /**
+   * How many fetches of the query have failed, whoever made them, each once,
+   * after its retries. A fetch that succeeds or is cancelled leaves it as it
+   * is. `failureCount()` counts the failed attempts of the latest fetch
+   * instead.
+   */
+  errorUpdateCount: Signal<number>
   /** Whether a fetch is in flight (including background refetches). */
   isFetching: Signal<boolean>
+  /**
+   * `isFetching()` as a status: `'fetching'` while a fetch is in flight,
+   * `'idle'` while none is (see {@link FetchStatus}).
+   */
+  fetchStatus: Signal<FetchStatus>
   /**
    * Whether a fetch is in flight with no data to show: the first one, or a
    * new attempt after a failure (`isFetching && pending`).
    */
   isLoading: Signal<boolean>
+  /**
+   * Whether a fetch is in flight while there's data to show: a background
+   * refetch (`isFetching && !pending`). Placeholder data counts as data, so a
+   * load that shows `placeholderData` reads as a refetch. For an infinite
+   * query, a fetch of the next or previous page doesn't count (see
+   * `isFetchingNextPage()`).
+   */
+  isRefetching: Signal<boolean>
   /** Whether status is `'pending'` (no data resolved yet). */
   isPending: Signal<boolean>
   /** Whether status is `'success'`. */
   isSuccess: Signal<boolean>
   /** Whether status is `'error'`. */
   isError: Signal<boolean>
+  /**
+   * Whether the query failed with no data to show: `isError()` with `data()`
+   * `undefined`, such as after a failed first load. While the query is tried
+   * again it reads like a first load, `'pending'`, so this is `false` then.
+   */
+  isLoadingError: Signal<boolean>
+  /**
+   * Whether the query failed with data from before to show: `isError()` with
+   * `data()` defined, such as after a failed refetch. Like `isError()`, it
+   * stays `true` while the query is fetched again, until a fetch succeeds.
+   * For an infinite query, it goes by the latest fetch, as
+   * `isFetchNextPageError()` does: it's `false` while that fetch, in flight
+   * or failed, is one of the next or previous page.
+   */
+  isRefetchError: Signal<boolean>
   /** Whether `data` is placeholder data (see `placeholderData`), not cached data. */
   isPlaceholderData: Signal<boolean>
+  /**
+   * Whether this component's options leave the query enabled: its `enabled`
+   * isn't `false`. A disabled query fetches nothing on its own, so with no
+   * data it stays `'pending'` until a fetch made some other way lands: by
+   * `refetch()`, or by another component that shows the key.
+   */
+  isEnabled: Signal<boolean>
   /**
    * Whether a fetch of the query has landed, with data or with an error, or
    * `setQueryData` has written to it. Neither `initialData` nor
    * `placeholderData` counts. Data that a server render brought over (see
-   * {@link withHydration}) counts if the server fetched it, and not if it was
-   * only `initialData` there.
+   * {@link withHydration}) counts if the server fetched the query, and not if
+   * the query only held `initialData` there.
    */
   isFetched: Signal<boolean>
   /**

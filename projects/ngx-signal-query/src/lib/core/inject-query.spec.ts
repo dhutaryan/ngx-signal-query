@@ -4613,6 +4613,27 @@ describe('injectQuery', () => {
       expect(first.result.isFetchedAfterMount()).toBe(true)
     })
 
+    // A failed fetch counts too: an edit form starts from the data cached
+    // before, rather than waiting for good.
+    it('turns true once its own fetch fails on data cached before the component started', () => {
+      client.setQueryData(['todo'], 'cached')
+
+      const { queryFn, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      expect(result.isFetchedAfterMount()).toBe(false)
+
+      fail(new Error('down'))
+
+      expect(result.data()).toBe('cached')
+      expect(result.isRefetchError()).toBe(true)
+      expect(result.isFetchedAfterMount()).toBe(true)
+    })
+
     it('stays false while the cached data is fresh, until something else fetches the query', () => {
       void client.query({
         queryKey: ['todo'],
@@ -4949,6 +4970,361 @@ describe('injectQuery', () => {
         false,
       ])
     })
+  })
+
+  // Each spec puts the query in one state and compares, at once, every
+  // signal that tells the states apart without combining others by hand.
+  describe('the signals that tell its states apart', () => {
+    function signals(result: QueryResult<unknown, unknown>) {
+      return {
+        fetchStatus: result.fetchStatus(),
+        isRefetching: result.isRefetching(),
+        isLoadingError: result.isLoadingError(),
+        isRefetchError: result.isRefetchError(),
+        isEnabled: result.isEnabled(),
+        errorUpdatedAt: result.errorUpdatedAt(),
+        errorUpdateCount: result.errorUpdateCount(),
+      }
+    }
+
+    // What they read for an enabled query that has never failed, with
+    // nothing in flight.
+    const idle: ReturnType<typeof signals> = {
+      fetchStatus: 'idle',
+      isRefetching: false,
+      isLoadingError: false,
+      isRefetchError: false,
+      isEnabled: true,
+      errorUpdatedAt: 0,
+      errorUpdateCount: 0,
+    }
+
+    it('read a first load as fetching, not as a refetch', () => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({ queryKey: ['todo'], queryFn }))
+
+      expect(signals(result)).toEqual({ ...idle, fetchStatus: 'fetching' })
+
+      resolve('fetched')
+
+      expect(signals(result)).toEqual(idle)
+    })
+
+    it('read a background refetch as one, while the data from before shows', () => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({ queryKey: ['todo'], queryFn }))
+
+      resolve('first')
+      void result.refetch()
+
+      expect(result.data()).toBe('first')
+      expect(result.isLoading()).toBeFalse()
+      expect(signals(result)).toEqual({
+        ...idle,
+        fetchStatus: 'fetching',
+        isRefetching: true,
+      })
+
+      resolve('second')
+
+      expect(signals(result)).toEqual(idle)
+    })
+
+    it('read a failed first load as a load error, with the time it failed', fakeAsync(() => {
+      const { queryFn, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      tick(100)
+
+      const failedAt = Date.now()
+
+      fail(new Error('down'))
+
+      expect(result.data()).toBeUndefined()
+      expect(signals(result)).toEqual({
+        ...idle,
+        isLoadingError: true,
+        errorUpdatedAt: failedAt,
+        errorUpdateCount: 1,
+      })
+    }))
+
+    it('read a failed refetch as a refetch error, with the data from before', fakeAsync(() => {
+      const { queryFn, resolve, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      resolve('first')
+      tick(100)
+      void result.refetch()
+
+      const failedAt = Date.now()
+
+      fail(new Error('down'))
+
+      expect(result.data()).toBe('first')
+      expect(signals(result)).toEqual({
+        ...idle,
+        isRefetchError: true,
+        errorUpdatedAt: failedAt,
+        errorUpdateCount: 1,
+      })
+    }))
+
+    it('read a disabled query as not enabled, pending with nothing in flight', () => {
+      const { queryFn } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        enabled: false,
+      }))
+
+      expect(queryFn).not.toHaveBeenCalled()
+      expect(result.isPending()).toBeTrue()
+      expect(signals(result)).toEqual({ ...idle, isEnabled: false })
+    })
+
+    // A placeholder counts as data: the result isn't pending while it shows.
+    it('read a load that shows placeholderData as a refetch', () => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        placeholderData: 'placeholder',
+      }))
+
+      expect(result.isPlaceholderData()).toBeTrue()
+      expect(result.isLoading()).toBeFalse()
+      expect(signals(result)).toEqual({
+        ...idle,
+        fetchStatus: 'fetching',
+        isRefetching: true,
+      })
+
+      resolve('fetched')
+
+      expect(signals(result)).toEqual(idle)
+    })
+  })
+
+  describe('isLoadingError', () => {
+    it('is false while a query that failed with no data is tried again, which reads like a first load', () => {
+      const { queryFn, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      fail(new Error('down'))
+      void result.refetch()
+
+      expect(result.isLoading()).toBeTrue()
+      expect(result.isRefetching()).toBeFalse()
+      expect(result.isLoadingError()).toBeFalse()
+
+      fail(new Error('down again'))
+
+      expect(result.isLoadingError()).toBeTrue()
+    })
+  })
+
+  describe('isRefetchError', () => {
+    it('stays true while the query is fetched again, until that fetch lands', () => {
+      const { queryFn, resolve, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      resolve('first')
+      void result.refetch()
+      fail(new Error('down'))
+      void result.refetch()
+
+      expect(result.isRefetching()).toBeTrue()
+      expect(result.isRefetchError()).toBeTrue()
+
+      resolve('second')
+
+      expect(result.isRefetchError()).toBeFalse()
+    })
+  })
+
+  describe('isEnabled', () => {
+    it('follows the enabled option as it changes', () => {
+      const { queryFn } = requests<string>()
+      const { fixture, result, value } = mount(
+        (enabled) => ({ queryKey: ['todo'], queryFn, enabled: enabled() }),
+        false,
+      )
+
+      expect(result.isEnabled()).toBeFalse()
+      expect(result.fetchStatus()).toBe('idle')
+
+      value.set(true)
+      fixture.detectChanges()
+
+      expect(result.isEnabled()).toBeTrue()
+      expect(result.fetchStatus()).toBe('fetching')
+    })
+
+    it("goes by the component's own options, while the fetch it shows is the query's", () => {
+      const { queryFn } = requests<string>()
+      const shown = mount(() => ({ queryKey: ['todo'], queryFn }))
+      const disabled = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        enabled: false,
+      }))
+
+      expect(shown.result.isEnabled()).toBeTrue()
+      expect(disabled.result.isEnabled()).toBeFalse()
+      // The other component fetches the query.
+      expect(disabled.result.fetchStatus()).toBe('fetching')
+    })
+  })
+
+  describe('errorUpdatedAt and errorUpdateCount', () => {
+    it('move once a fetch gives up after its retries, not at each failed attempt', fakeAsync(() => {
+      const { queryFn, inFlight, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: 1,
+        retryDelay: 100,
+      }))
+
+      fail(new Error('down'))
+
+      expect(result.failureCount()).toBe(1)
+      expect(result.errorUpdatedAt()).toBe(0)
+      expect(result.errorUpdateCount()).toBe(0)
+
+      tick(100)
+
+      // The retry is in flight.
+      expect(inFlight()).toBe(1)
+      expect(result.errorUpdateCount()).toBe(0)
+
+      const failedAt = Date.now()
+
+      fail(new Error('down again'))
+
+      expect(result.isError()).toBeTrue()
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(1)
+    }))
+
+    it('count each failed fetch, and keep the time and the count through a fetch that succeeds', fakeAsync(() => {
+      const { queryFn, resolve, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+
+      fail(new Error('down'))
+      tick(100)
+      void result.refetch()
+
+      const failedAt = Date.now()
+
+      fail(new Error('down again'))
+
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(2)
+
+      tick(100)
+      void result.refetch()
+      resolve('fetched')
+
+      expect(result.error()).toBeNull()
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(2)
+    }))
+
+    it('leave the time and the count as they are when a fetch is cancelled, or data is written by hand', fakeAsync(() => {
+      const { queryFn, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn,
+        retry: false,
+      }))
+      const failedAt = Date.now()
+
+      fail(new Error('down'))
+      tick(100)
+      void result.refetch()
+      void client.cancelQueries({ queryKey: ['todo'] })
+
+      expect(result.isFetching()).toBeFalse()
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(1)
+
+      client.setQueryData(['todo'], 'written')
+
+      expect(result.data()).toBe('written')
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(1)
+    }))
+
+    it('keep the time and the count when initialData seeds a query whose fetch failed', fakeAsync(() => {
+      tick(100)
+
+      const failedAt = Date.now()
+
+      client
+        .query({
+          queryKey: ['todo'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+      tick(100)
+
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn: () => of('fetched'),
+        initialData: 'seed',
+        staleTime: Infinity,
+      }))
+
+      expect(result.data()).toBe('seed')
+      expect(result.isLoadingError()).toBe(false)
+      expect(result.errorUpdateCount()).toBe(1)
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+    }))
+
+    it('count a failed fetch whoever made it, such as the client', fakeAsync(() => {
+      const { result } = mount(() => ({
+        queryKey: ['todo'],
+        queryFn: () => of('fetched'),
+        enabled: false,
+      }))
+
+      tick(100)
+
+      const failedAt = Date.now()
+
+      client
+        .query({
+          queryKey: ['todo'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+
+      expect(result.isLoadingError()).toBeTrue()
+      expect(result.errorUpdatedAt()).toBe(failedAt)
+      expect(result.errorUpdateCount()).toBe(1)
+    }))
   })
 
   describe('refetchInterval (polling)', () => {

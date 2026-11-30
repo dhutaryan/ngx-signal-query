@@ -221,6 +221,82 @@ describe('withHydration()', () => {
     expect(todos.isFetched()).toBe(false)
   }))
 
+  // As in the browser without a server render: the failed fetch counts,
+  // though initialData seeded the query after it.
+  it('counts a query whose fetch failed on the server as fetched, though initialData seeded it after', fakeAsync(() => {
+    const page = renderOnServer(() => {
+      TestBed.inject(QueryClient)
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => Promise.reject(new Error('down')),
+        })
+        .catch(() => undefined)
+      flushMicrotasks()
+      mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos'],
+          queryFn: () => Promise.resolve(['fetched']),
+          initialData: ['seed'],
+          // Fresh for good: the server fetches nothing more.
+          staleTime: Infinity,
+        })),
+      )
+    })
+
+    inTheBrowser(page, [provideQueryClient(withHydration())])
+
+    const queryFn = jasmine.createSpy('queryFn').and.resolveTo(['fetched'])
+    const { created: todos } = mountHost(() =>
+      injectQuery(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        staleTime: Infinity,
+      })),
+    )
+
+    expect(todos.data()).toEqual(['seed'])
+    expect(queryFn).not.toHaveBeenCalled()
+    expect(todos.isFetched()).toBe(true)
+    expect(todos.errorUpdateCount()).toBe(1)
+  }))
+
+  it("brings over how many of the server's fetches of a query failed, and when the last one did", fakeAsync(() => {
+    let failedAt = 0
+    const page = renderOnServer(() => {
+      const client = TestBed.inject(QueryClient)
+
+      tick(100)
+      failedAt = Date.now()
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => Promise.reject(new Error('down')),
+        })
+        .catch(() => undefined)
+      flushMicrotasks()
+      tick(100)
+      void client.query({
+        queryKey: ['todos'],
+        queryFn: () => Promise.resolve(['fetched']),
+      })
+    })
+
+    inTheBrowser(page, [provideQueryClient(withHydration())])
+
+    const { created: todos } = mountHost(() =>
+      injectQuery(() => ({
+        queryKey: ['todos'],
+        queryFn: () => Promise.resolve(['fetched again']),
+        staleTime: Infinity,
+      })),
+    )
+
+    expect(todos.data()).toEqual(['fetched'])
+    expect(todos.isRefetchError()).toBe(false)
+    expect(todos.errorUpdateCount()).toBe(1)
+    expect(todos.errorUpdatedAt()).toBe(failedAt)
+  }))
+
   it('brings over data the server prefetched with fetchQuery for no component', fakeAsync(() => {
     const page = renderOnServer(() =>
       TestBed.inject(QueryClient).fetchQuery(['user'], () =>

@@ -59,7 +59,7 @@ The first page loads as any query's data does. The pages after it come from `fet
 {% endraw %}
 
 - `hasNextPage()` is `true` while `getNextPageParam` gives a param for the page after the last one. It's read from the pages the query holds, so it's `false` while [placeholder data](/queries/placeholder-data) shows.
-- `isFetchingNextPage()` is `true` while the next page loads. It tells that apart from a refetch of the whole list, during which only `isFetching()` is `true`.
+- `isFetchingNextPage()` is `true` while the next page loads, and `isRefetching()` while the whole list is fetched again with pages on screen: each leaves the other out. `isFetching()` is `true` for both.
 - `fetchNextPage()` resolves with `data` and `error` as the signals hold them once it's done, as `refetch()` does. It never rejects: a failure shows in `error()`.
 
 Everything else is a query's: `status()`, `isPending()`, `error()`, `refetch()`, and options such as `staleTime`, `enabled` and `retry`.
@@ -180,7 +180,7 @@ protected readonly messages = injectInfiniteQuery(() => ({
 
 ## When a page fails
 
-A next page that fails puts the list in `'error'`: `isError()` is `true` and `error()` holds the failure, while `data()` keeps the pages it had. `isFetchNextPageError()` tells this apart from a refetch that failed, so the list can stay on screen with a way to try again at its end:
+A next page that fails puts the list in `'error'`: `isError()` is `true` and `error()` holds the failure, while `data()` keeps the pages it had. `isFetchNextPageError()` tells this apart from a refetch of the list that failed, for which `isRefetchError()` is `true` instead, so the list can stay on screen with a way to try again at its end:
 
 {% raw %}
 

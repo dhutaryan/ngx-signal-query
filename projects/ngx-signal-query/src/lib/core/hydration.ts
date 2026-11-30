@@ -8,8 +8,9 @@ import { survivesJson } from './utils'
 /**
  * A query as the page carries it from the server to the browser: its key and
  * the key's hash, its data and when the server got it, whether it was marked
- * stale, and whether the data is only a seed of initialData, which nothing
- * fetched.
+ * stale, how many times data landed in it there, and how many of its fetches
+ * failed there, with the time of the last failure. Nothing landed in a seed of
+ * initialData.
  *
  * @internal
  */
@@ -21,7 +22,10 @@ interface TransferredQuery {
   data: unknown
   updatedAt: number
   isInvalidated?: boolean
-  seed?: boolean
+  // Left out while 0, which a query in the browser starts from anyway.
+  dataUpdateCount?: number
+  errorUpdateCount?: number
+  errorUpdatedAt?: number
 }
 
 /**
@@ -67,8 +71,15 @@ export function transferCache(cache: QueryCache, gcTime: number): void {
 // references itself fails the whole page's state, Angular's own included.
 function dehydrate(cache: QueryCache): TransferredQuery[] {
   return cache.getAll().flatMap((query) => {
-    const { status, data, updatedAt, isInvalidated, fetchedCount } =
-      query.state()
+    const {
+      status,
+      data,
+      updatedAt,
+      isInvalidated,
+      dataUpdateCount,
+      errorUpdateCount,
+      errorUpdatedAt,
+    } = query.state()
 
     if (status !== 'success') return []
 
@@ -85,7 +96,8 @@ function dehydrate(cache: QueryCache): TransferredQuery[] {
         data,
         updatedAt,
         ...(isInvalidated && { isInvalidated }),
-        ...(fetchedCount === 0 && { seed: true }),
+        ...(dataUpdateCount > 0 && { dataUpdateCount }),
+        ...(errorUpdateCount > 0 && { errorUpdateCount, errorUpdatedAt }),
       },
     ]
   })
@@ -93,16 +105,31 @@ function dehydrate(cache: QueryCache): TransferredQuery[] {
 
 // Puts the queries the page carries into a cache nothing has read yet. One
 // that nothing uses is kept for gcTime, as data written with setQueryData is.
-// Data the server fetched counts as fetched; a seed of initialData stays one.
+// Each goes on from the counts it had on the server: one that anything landed
+// in there counts as fetched, and a seed of initialData stays one.
 function hydrate(
   cache: QueryCache,
   queries: TransferredQuery[],
   gcTime: number,
 ): void {
-  for (const { key, hash, data, updatedAt, isInvalidated, seed } of queries) {
+  for (const {
+    key,
+    hash,
+    data,
+    updatedAt,
+    isInvalidated,
+    dataUpdateCount = 0,
+    errorUpdateCount = 0,
+    errorUpdatedAt = 0,
+  } of queries) {
     const query = cache.getOrCreate(key, gcTime, hash)
 
-    query.setData(data, { updatedAt, seed })
+    query.restore(data, {
+      updatedAt,
+      dataUpdateCount,
+      errorUpdateCount,
+      errorUpdatedAt,
+    })
 
     if (isInvalidated) query.invalidate()
   }

@@ -154,8 +154,9 @@ export type FetchAttempt<TQueryFnData, TData> = (attempt: {
 export type FetchDirection = 'forward' | 'backward'
 
 /**
- * A query's state as the query keeps it: the {@link QueryState} its
- * observers show, and which way its fetch adds a page.
+ * A query's state as the query keeps it: the {@link QueryState}, and what the
+ * query records besides: which way its fetch adds a page, how many times data
+ * landed in it, and how many of its fetches failed and when the last one did.
  *
  * @internal
  */
@@ -171,14 +172,40 @@ export interface InternalQueryState<TData, TError = Error> extends QueryState<
    */
   fetchDirection: FetchDirection | null
   /**
-   * How many times something has landed in the query: a fetch, with data or
-   * with an error, or a write that puts data in it by hand, such as
-   * setQueryData or data that a server render fetched. A fetch counts once,
-   * with its outcome, not once for each failed attempt; initialData doesn't
-   * count. A stopped fetch leaves it as it is. Observers tell from it whether
-   * the query was fetched at all, and whether since they started showing it.
+   * How many times data has landed in the query: a fetch's response, or a
+   * write that puts data in it by hand, such as setQueryData or data that a
+   * server render fetched. initialData doesn't count. A stopped fetch leaves
+   * it as it is.
    */
-  fetchedCount: number
+  dataUpdateCount: number
+  /**
+   * How many of the query's fetches have failed, each counted once, after
+   * its retries, not once for each failed attempt. A stopped fetch leaves it
+   * as it is.
+   */
+  errorUpdateCount: number
+  /**
+   * When a fetch of the query last failed, in ms; 0 while none has. A fetch
+   * that succeeds later leaves it as it is, and so does a stopped one.
+   */
+  errorUpdatedAt: number
+}
+
+/**
+ * How many times something has landed in the query: a fetch, with data or
+ * with an error, or a write that puts data in it by hand. Observers tell from
+ * it whether the query was fetched at all, and whether it was fetched since
+ * they started showing it.
+ *
+ * @internal
+ */
+export function fetchedCount(
+  state: Pick<
+    InternalQueryState<unknown, unknown>,
+    'dataUpdateCount' | 'errorUpdateCount'
+  >,
+): number {
+  return state.dataUpdateCount + state.errorUpdateCount
 }
 
 /**
@@ -245,7 +272,7 @@ export function fetchArgsOf<TData, TError, TQueryFnData = TData>(
  * the query loads like it would without one; the function is asked again on
  * each call while the query has no data, and seeds it once it gives data.
  * Nothing fetched the seed, so it doesn't count in
- * InternalQueryState.fetchedCount.
+ * InternalQueryState.dataUpdateCount.
  *
  * @internal
  */
@@ -405,7 +432,9 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     failureReason: null,
     updatedAt: 0,
     fetchDirection: null,
-    fetchedCount: 0,
+    dataUpdateCount: 0,
+    errorUpdateCount: 0,
+    errorUpdatedAt: 0,
   })
 
   // `state` must follow `#state`: a public field can't precede the private
@@ -749,7 +778,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
             failureReason: null,
             updatedAt: Date.now(),
             fetchDirection: direction ?? null,
-            fetchedCount: this.state().fetchedCount + 1,
+            dataUpdateCount: this.state().dataUpdateCount + 1,
+            // Earlier failures stay counted, with the time of the last one.
+            errorUpdateCount: this.state().errorUpdateCount,
+            errorUpdatedAt: this.state().errorUpdatedAt,
           })
           // The app's callbacks come before #refetchIfAsked starts the
           // refetch queued during the fetch: that refetch may land at once,
@@ -780,7 +812,8 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
             error: err,
             isFetching: false,
             ...countFailure(state, err),
-            fetchedCount: state.fetchedCount + 1,
+            errorUpdateCount: state.errorUpdateCount + 1,
+            errorUpdatedAt: Date.now(),
           }))
           this.#callbacks.error(
             {
@@ -863,8 +896,8 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   /**
    * Without a structuralSharing setting the data is stored as is: which one
    * a write uses is the client's to resolve. A write counts in
-   * InternalQueryState.fetchedCount, unless it's a `seed`: initialData, which
-   * nothing fetched.
+   * InternalQueryState.dataUpdateCount, unless it's a `seed`: initialData,
+   * which nothing fetched.
    */
   setData(
     data: TData,
@@ -887,7 +920,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       failureCount: 0,
       failureReason: null,
       updatedAt,
-      fetchedCount: seed ? state.fetchedCount : state.fetchedCount + 1,
+      dataUpdateCount: seed ? state.dataUpdateCount : state.dataUpdateCount + 1,
     }))
 
     // A write made during a fetch is what stopping the fetch goes back to.
@@ -898,6 +931,26 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     // A write counts as use: a query nobody observes is kept for another
     // gcTime, so a setQueryData write isn't collected before anyone shows it.
     this.#scheduleGc()
+  }
+
+  /**
+   * Takes over the data that a server render brought over, with the counts
+   * the query had there and the time its last fetch failed: the browser goes
+   * on counting from them (see transferCache).
+   */
+  restore(
+    data: TData,
+    {
+      updatedAt,
+      ...counts
+    }: Pick<
+      InternalQueryState<TData, TError>,
+      'updatedAt' | 'dataUpdateCount' | 'errorUpdateCount' | 'errorUpdatedAt'
+    >,
+  ): void {
+    // As a seed, so the write itself adds nothing to the counts taken over.
+    this.setData(data, { updatedAt, seed: true })
+    this.#state.update((state) => ({ ...state, ...counts }))
   }
 
   invalidate(): void {

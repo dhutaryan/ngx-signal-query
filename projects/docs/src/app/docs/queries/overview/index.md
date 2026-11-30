@@ -118,6 +118,17 @@ That's exactly why both exist. If you only had `status`, you couldn't tell "load
 isFetching() && status() === 'pending'
 ```
 
+`isRefetching()` is the other half: a fetch with **data on screen**, such as a background refetch:
+
+```ts
+// isRefetching() is exactly this:
+isFetching() && status() !== 'pending'
+```
+
+So `isFetching()` is `isLoading() || isRefetching()`. While [`placeholderData`](/queries/placeholder-data) shows, `status()` is `'success'`, so a first load with a placeholder reads as a refetch.
+
+`fetchStatus()` gives `isFetching()` as a status: `'fetching'` while a fetch is in flight, `'idle'` while none is. Its type has `'paused'` too, which nothing sets; see [There is no pausing](/queries/disabling-queries#there-is-no-pausing).
+
 A practical combination — a full-page spinner on first load, a subtle indicator on background refreshes:
 
 {% raw %}
@@ -126,7 +137,7 @@ A practical combination — a full-page spinner on first load, a subtle indicato
 @if (todos.isLoading()) {
   <p>Loading…</p>
 } @else {
-  @if (todos.isFetching()) {
+  @if (todos.isRefetching()) {
     <span class="badge">Refreshing…</span>
   }
 
@@ -222,14 +233,18 @@ When `queryFn` throws (or the `Observable` errors), the query moves to `'error'`
 - `error()` — the last error, or `null`
 - `failureCount()` — how many attempts have failed in a row
 - `failureReason()` — the error from the most recent failed attempt
+- `errorUpdatedAt()` — when a fetch last failed, as a timestamp in ms, or `0` while none has
+- `errorUpdateCount()` — how many fetches have failed in all
 
 Failed queries are **retried automatically** before landing in the `'error'` state, so `failureCount()` can climb while `status()` is still `'pending'` — useful for showing "retrying…" feedback. Retry behaviour is configurable via `retry` and `retryDelay`.
+
+Both move once for a fetch, as it gives up after its retries, not at each failed attempt. A fetch that succeeds later leaves them as they are, and so does a cancelled one.
 
 ### Trying again after an error
 
 A query in `'error'` fetches again on the same occasions as any other query: a `refetch()`, an invalidation, a component that starts showing it, the user coming back to the tab. What it reads meanwhile depends on whether it has data:
 
-- **No data yet** — it's back in `'pending'` with `error()` at `null`, so the new attempt reads like a first load: `isLoading()` is `true` and `placeholderData` shows. If the attempt fails too, the query is back in `'error'` with the new error.
+- **No data yet** — it's back in `'pending'` with `error()` at `null`, so the new attempt reads like a first load: `isLoading()` is `true`, or `placeholderData` shows. If the attempt fails too, the query is back in `'error'` with the new error.
 - **Data from before** — it keeps its data, its `'error'` status and the error while it refetches; `isFetching()` tells you a refetch is running.
 
 So a Retry button only has to call `refetch()`: the template shows "Loading…" while the new attempt runs, then the data or the error.
@@ -252,5 +267,32 @@ So a Retry button only has to call `refetch()`: the template shows "Loading…" 
 ```
 
 {% endraw %}
+
+This template shows the error in place of the data, even when the query has data from before. To keep that data on screen when a refetch fails, split `isError()` in two: `isLoadingError()` is `true` for a query that failed with no data, `isRefetchError()` for one that failed with data from before.
+
+{% raw %}
+
+```html
+@if (todos.isPending()) {
+  <p>Loading…</p>
+} @else if (todos.isLoadingError()) {
+  <p>Something went wrong: {{ todos.error()?.message }}</p>
+  <button (click)="todos.refetch()">Retry</button>
+} @else {
+  @if (todos.isRefetchError()) {
+    <p>Couldn't refresh the list: {{ todos.error()?.message }}</p>
+  }
+
+  <ul>
+    @for (todo of todos.data() ?? []; track todo.id) {
+      <li>{{ todo.title }}</li>
+    }
+  </ul>
+}
+```
+
+{% endraw %}
+
+As `isError()` does, `isRefetchError()` stays `true` while the query refetches, until a fetch succeeds. `isLoadingError()` turns `false` as soon as the query is tried again, as it's back in `'pending'` then.
 
 Cancel the new attempt with `cancelQueries` and the query goes back to how it was before it, error included; see [Cancellation and Removal](/query-client/cancellation-and-removal).

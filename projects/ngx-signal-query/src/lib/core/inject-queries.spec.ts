@@ -89,6 +89,55 @@ describe('injectQueries', () => {
     expect(results().every((todo) => todo.isSuccess())).toBe(true)
   })
 
+  it('gives each query the signals of its own state and options', () => {
+    const refetched = new Subject<string>()
+    let todo1Calls = 0
+    const { results } = mount<string>(() => ({
+      queries: [
+        // Todo 1 loads, and its refetch waits for an answer.
+        {
+          queryKey: ['todo', 1],
+          queryFn: () => (todo1Calls++ === 0 ? of('todo 1') : refetched),
+        },
+        // Todo 2 fails to load.
+        {
+          queryKey: ['todo', 2],
+          queryFn: () => throwError(() => new Error('down')),
+          retry: false,
+        },
+        // Todo 3 waits until it's enabled.
+        {
+          queryKey: ['todo', 3],
+          queryFn: () => of('todo 3'),
+          enabled: false,
+        },
+      ],
+    }))
+    const [refetching, failed, disabled] = results()
+
+    void refetching.refetch()
+
+    expect(results().map((todo) => todo.fetchStatus())).toEqual([
+      'fetching',
+      'idle',
+      'idle',
+    ])
+    expect(results().map((todo) => todo.isRefetching())).toEqual([
+      true,
+      false,
+      false,
+    ])
+    expect(failed.isLoadingError()).toBeTrue()
+    expect(failed.errorUpdateCount()).toBe(1)
+    expect(refetching.errorUpdateCount()).toBe(0)
+    expect(results().map((todo) => todo.isEnabled())).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(disabled.isPending()).toBeTrue()
+  })
+
   it('hands each queryFn the key of its own query', () => {
     const keys: QueryKey[] = []
 
