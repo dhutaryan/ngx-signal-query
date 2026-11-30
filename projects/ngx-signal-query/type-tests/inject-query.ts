@@ -11,6 +11,7 @@ import {
   type FetchStatus,
   type QueryKey,
   type QueryResult,
+  type QueryState,
   type QueryStatus,
 } from 'ngx-signal-query'
 
@@ -377,4 +378,30 @@ injectQuery<Todo>(() => ({
 
     return http.get<Todo>(`/api/todos/${id}`)
   },
+}))
+
+// refetchInterval
+
+// A function gets the query's state, with the data and error types. It's
+// read-only, like the state getQueryState() reads: the same object.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchInterval: ({ state }) => {
+    expectTypeOf(state).toEqualTypeOf<Readonly<QueryState<Todo[], Error>>>()
+    // @ts-expect-error -- read-only
+    state.status = 'error'
+
+    return state.fetchFailureCount > 2 ? false : 5_000
+  },
+}))
+
+// A function written for a state that isn't read-only fits too.
+const pollUntilFailed = ({ state }: { state: QueryState<Todo[]> }) =>
+  state.fetchFailureCount > 0 ? false : 5_000
+
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchInterval: pollUntilFailed,
 }))

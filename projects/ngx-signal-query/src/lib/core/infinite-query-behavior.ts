@@ -1,7 +1,7 @@
 import { type Observable, concatMap, map, of } from 'rxjs'
 
-import type { FetchBehavior, FetchDirection } from './query'
-import type { InfiniteData, InfinitePageOptions } from './types'
+import type { FetchBehavior } from './query'
+import type { FetchDirection, InfiniteData, InfinitePageOptions } from './types'
 
 /**
  * The param of the page a fetch in `direction` adds to the pages `data`

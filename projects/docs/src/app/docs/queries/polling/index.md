@@ -108,5 +108,5 @@ export class PricesComponent {
 ## A note if you're coming from TanStack Query
 
 - **Its code, not its docs.** TanStack's [polling guide](https://tanstack.com/query/latest/docs/framework/react/guides/polling) says a query refetches "every N ms" and that each component's timer fires on its own. Its code restarts the timer on every update of the query, which is what this page describes, and this library does the same. One difference: here only new data pushes the next poll back, a failed request doesn't. So while requests fail, polling keeps its schedule, where TanStack waits a full interval after each failure.
-- **The function form** receives `{ state }` rather than the `Query` object, so `query.state.data` reads the same in both.
+- **The function form** receives `{ state }` rather than the `Query` object, so code that reads `query.state` reads the same in both: the state has TanStack Query's field names, such as `dataUpdatedAt` and `fetchFailureCount`.
 - **Out-of-range values.** TanStack skips `Infinity` and negative intervals as well, but not values over 2³¹−1 ms.

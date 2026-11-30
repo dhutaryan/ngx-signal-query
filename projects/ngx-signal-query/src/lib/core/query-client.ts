@@ -407,11 +407,12 @@ export class QueryClient {
 
   /**
    * Reads the state of the query cached under a key, such as its `status`,
-   * `data`, `error`, `isFetching` and `updatedAt`, when its data was last
-   * updated (see {@link QueryState}). Returns `undefined` if the cache holds
-   * no query for the key. A snapshot, like {@link QueryClient.getQueryData}:
-   * it doesn't update a template, a `computed` or an effect when the state
-   * changes. For state that updates, use {@link injectQuery}.
+   * `data`, `error`, `fetchStatus` and `dataUpdatedAt`, when its data was
+   * last updated (see {@link QueryState}). Returns `undefined` if the cache
+   * holds no query for the key. A snapshot, like
+   * {@link QueryClient.getQueryData}: it doesn't update a template, a
+   * `computed` or an effect when the state changes. For state that updates,
+   * use {@link injectQuery}.
    *
    * It's the state as the cache holds it, not as a component shows it: while
    * a key's first load runs, its status is `'pending'`, though a component
@@ -440,7 +441,7 @@ export class QueryClient {
    *       .getQueryData<Todo[]>(['todos', 'list'])
    *       ?.find((todo) => todo.id === this.id()),
    *   initialDataUpdatedAt: () =>
-   *     this.#client.getQueryState(['todos', 'list'])?.updatedAt ?? 0,
+   *     this.#client.getQueryState(['todos', 'list'])?.dataUpdatedAt ?? 0,
    * }))
    * ```
    */
@@ -598,9 +599,12 @@ export class QueryClient {
 
   /**
    * Cancels any in-flight fetches for matching queries. Each query goes back
-   * to how it was before its fetch: one that failed and was being tried
-   * again shows its error again. Data written meanwhile stays, and so does a
-   * stale mark from `invalidateQueries()`.
+   * to how it was before its fetch, or, for a fetch that replaced one still
+   * in flight, such as a refetch, before the one that it replaced: one that
+   * failed and was being tried again shows its error again. Data written
+   * meanwhile stays, along with the failure count and reason that the fetch
+   * had reached at the write, and so does a stale mark from
+   * `invalidateQueries()`.
    *
    * @param filters - Which queries to cancel; omit to cancel all.
    */
@@ -670,7 +674,7 @@ export class QueryClient {
     return untracked(() => {
       const fetching = this.#cache
         .findAll(filters)
-        .filter((query) => query.state().isFetching)
+        .filter((query) => query.state().fetchStatus === 'fetching')
 
       return fetching.length
     })

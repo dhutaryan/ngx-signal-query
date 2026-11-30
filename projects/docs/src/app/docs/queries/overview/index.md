@@ -231,8 +231,8 @@ protected async refresh(): Promise<void> {
 When `queryFn` throws (or the `Observable` errors), the query moves to `'error'` and exposes the failure:
 
 - `error()` — the last error, or `null`
-- `failureCount()` — how many attempts have failed in a row
-- `failureReason()` — the error from the most recent failed attempt
+- `failureCount()` — how many attempts of the latest fetch have failed, back to `0` once it succeeds
+- `failureReason()` — the error of the latest fetch's last failed attempt, back to `null` once it succeeds
 - `errorUpdatedAt()` — when a fetch last failed, as a timestamp in ms, or `0` while none has
 - `errorUpdateCount()` — how many fetches have failed in all
 

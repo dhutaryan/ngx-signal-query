@@ -1136,18 +1136,109 @@ describe('injectInfiniteQuery', () => {
     })
   })
 
+  // The list's options from the middle of the list, so there's a page on
+  // either side, with getPreviousPageParam too.
+  const fromMiddle = (api: Server, options: Partial<ListOptions> = {}) =>
+    listOptions(api, {
+      initialPageParam: 4,
+      getPreviousPageParam: (firstPage) => firstPage.previous,
+      ...options,
+    })
+
+  it('tells which way its latest fetch went in the fetchMeta of its state', () => {
+    const api = server()
+    const { result } = mount(() => fromMiddle(api))
+    const fetchMeta = () => client.getQueryState(['list'])?.fetchMeta
+
+    expect(fetchMeta()).toBeNull()
+
+    api.hold.add(6)
+    void result.fetchNextPage()
+
+    expect(fetchMeta()).toEqual({ fetchMore: { direction: 'forward' } })
+
+    api.answer(6)
+
+    // It stays once the fetch is in.
+    expect(fetchMeta()).toEqual({ fetchMore: { direction: 'forward' } })
+
+    void result.fetchPreviousPage()
+
+    expect(fetchMeta()).toEqual({ fetchMore: { direction: 'backward' } })
+
+    // The refetch waits for page 6, which the server still holds.
+    void result.refetch()
+
+    expect(fetchMeta()).toBeNull()
+
+    // A cancelled fetch puts back the one from before it.
+    client.cancelQueries({ queryKey: ['list'] })
+
+    expect(fetchMeta()).toEqual({ fetchMore: { direction: 'backward' } })
+  })
+
+  it('keeps the direction of a page fetch that data was written during, once that fetch is cancelled', () => {
+    const api = server()
+    const { result } = mount(() => listOptions(api))
+    const state = () => client.getQueryState(['list'])
+
+    api.hold.add(2)
+    void result.fetchNextPage()
+    client.setQueryData(['list'], (list) => list)
+    client.cancelQueries({ queryKey: ['list'] })
+
+    // Back to how it was once the write was made: the written data, and the
+    // direction of the fetch that it was made during.
+    expect(state()?.status).toBe('success')
+    expect(state()?.fetchStatus).toBe('idle')
+    expect(state()?.fetchMeta).toEqual({ fetchMore: { direction: 'forward' } })
+  })
+
+  it('reads a failed refetch as one again once a refetch that replaced a next page in flight is cancelled', () => {
+    const api = server()
+    const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+    api.failOnce.add(0)
+    void result.refetch()
+
+    expect(result.isRefetchError()).toBeTrue()
+
+    api.hold.add(2)
+    void result.fetchNextPage()
+    api.hold.add(0)
+    void result.refetch()
+    client.cancelQueries({ queryKey: ['list'] })
+
+    // Back to how the list was before the next page was asked for: the
+    // failed refetch, with its failure.
+    expect(result.isRefetchError()).toBeTrue()
+    expect(result.isFetchNextPageError()).toBeFalse()
+    expect(result.failureCount()).toBe(1)
+    expect(result.failureReason()).toBe(result.error())
+    expect(client.getQueryState(['list'])?.fetchMeta).toBeNull()
+  })
+
+  it("isn't marked stale once a page lands after one that failed", () => {
+    const api = server()
+    const { result } = mount(() => listOptions(api, { retry: 0 }))
+    const isInvalidated = () => client.getQueryState(['list'])?.isInvalidated
+
+    api.failOnce.add(2)
+    void result.fetchNextPage()
+
+    // The failure marks it, until the list is back in 'success'.
+    expect(result.isFetchNextPageError()).toBeTrue()
+    expect(isInvalidated()).toBeTrue()
+
+    void result.fetchNextPage()
+
+    expect(result.data()?.pages.length).toBe(2)
+    expect(isInvalidated()).toBeFalse()
+  })
+
   // They're about a refetch of the list: a fetch of the next or previous
   // page has signals of its own.
   describe('isRefetching and isRefetchError', () => {
-    // The list's options from the middle of the list, so there's a page on
-    // either side, with getPreviousPageParam too.
-    const fromMiddle = (api: Server, options: Partial<ListOptions> = {}) =>
-      listOptions(api, {
-        initialPageParam: 4,
-        getPreviousPageParam: (firstPage) => firstPage.previous,
-        ...options,
-      })
-
     it('leave out a fetch of the next or previous page in flight, which fetchStatus still shows', () => {
       const api = server()
       const { result } = mount(() => fromMiddle(api))

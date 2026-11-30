@@ -217,13 +217,18 @@ describe('withQueryCache', () => {
           queryHash: '["todos",1]',
           state: jasmine.objectContaining({
             data: undefined,
+            dataUpdatedAt: 0,
+            dataUpdateCount: 0,
             status: 'error',
             error,
-            isFetching: false,
-            isInvalidated: false,
-            failureCount: 2,
-            failureReason: error,
-            updatedAt: 0,
+            errorUpdatedAt: Date.now(),
+            errorUpdateCount: 1,
+            fetchStatus: 'idle',
+            fetchFailureCount: 2,
+            fetchFailureReason: error,
+            fetchMeta: null,
+            // Marked by the failure.
+            isInvalidated: true,
           }),
           meta: { errorMessage: 'Could not load the todos' },
         },
@@ -280,13 +285,17 @@ describe('withQueryCache', () => {
         queryHash: '["todos",1]',
         state: jasmine.objectContaining({
           data: ['milk'],
+          dataUpdatedAt: Date.now(),
+          dataUpdateCount: 1,
           status: 'success',
           error: null,
-          isFetching: false,
+          errorUpdatedAt: 0,
+          errorUpdateCount: 0,
+          fetchStatus: 'idle',
+          fetchFailureCount: 0,
+          fetchFailureReason: null,
+          fetchMeta: null,
           isInvalidated: false,
-          failureCount: 0,
-          failureReason: null,
-          updatedAt: Date.now(),
         }),
         meta: undefined,
       }
@@ -295,6 +304,8 @@ describe('withQueryCache', () => {
         { callback: 'onSuccess', data: ['milk'], query },
         { callback: 'onSettled', data: ['milk'], error: null, query },
       ])
+      // The state that getQueryState() reads, the same object.
+      expect(calls[0].query.state).toBe(client.getQueryState(['todos', 1])!)
     }))
   })
 
@@ -1023,7 +1034,7 @@ describe('withQueryCache', () => {
         jasmine.objectContaining({
           status: 'success',
           data: ['milk'],
-          isFetching: false,
+          fetchStatus: 'idle',
         }),
       )
 
@@ -1047,7 +1058,11 @@ describe('withQueryCache', () => {
 
       expect(api.sent.length).toBe(2)
       expect(calls[0]?.query.state).toEqual(
-        jasmine.objectContaining({ status: 'error', error, isFetching: false }),
+        jasmine.objectContaining({
+          status: 'error',
+          error,
+          fetchStatus: 'idle',
+        }),
       )
 
       api.respond(['milk'])

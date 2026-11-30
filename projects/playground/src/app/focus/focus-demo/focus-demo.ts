@@ -280,7 +280,7 @@ export class FocusDemo {
       const stale =
         state?.status !== 'success' ||
         state.isInvalidated ||
-        Date.now() - state.updatedAt >= spec.staleTime
+        Date.now() - state.dataUpdatedAt >= spec.staleTime
 
       expected[spec.id] =
         !this.#trace.inFlightAt(spec.id, at) && spec.refetches(stale) ? 1 : 0
@@ -302,7 +302,7 @@ export class FocusDemo {
     if (state?.status !== 'success') return ''
 
     // The clock ticks once a second, so the data can be newer than its tick.
-    const age = Math.max(0, this.#now() - state.updatedAt)
+    const age = Math.max(0, this.#now() - state.dataUpdatedAt)
     const left = spec.staleTime - age
 
     return left > 0 ? `fresh ${Math.ceil(left / 1000)} s` : 'stale'

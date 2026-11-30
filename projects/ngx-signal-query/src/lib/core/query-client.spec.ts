@@ -47,6 +47,7 @@ import type {
   InfiniteQueryFunctionContext,
   QueryFunctionContext,
   QueryKey,
+  QueryState,
 } from './types'
 import { deferred } from './utils'
 
@@ -389,7 +390,7 @@ describe('QueryClient', () => {
       )
     })
 
-    it('reads the state as it is at each call: a fetch in flight, a failed attempt, the final error, a stale mark', fakeAsync(() => {
+    it('reads the state as it is at each call: a fetch in flight, a failed attempt, the final error and the mark it leaves', fakeAsync(() => {
       const attempts: Array<Subject<string>> = []
       const first = new Error('first')
       const last = new Error('last')
@@ -410,7 +411,10 @@ describe('QueryClient', () => {
         .catch(() => {})
 
       expect(client.getQueryState(['todos'])).toEqual(
-        jasmine.objectContaining({ status: 'pending', isFetching: true }),
+        jasmine.objectContaining({
+          status: 'pending',
+          fetchStatus: 'fetching',
+        }),
       )
 
       attempts[0].error(first)
@@ -419,9 +423,9 @@ describe('QueryClient', () => {
       expect(client.getQueryState(['todos'])).toEqual(
         jasmine.objectContaining({
           status: 'pending',
-          isFetching: true,
-          failureCount: 1,
-          failureReason: first,
+          fetchStatus: 'fetching',
+          fetchFailureCount: 1,
+          fetchFailureReason: first,
         }),
       )
 
@@ -432,14 +436,189 @@ describe('QueryClient', () => {
         jasmine.objectContaining({
           status: 'error',
           error: last,
-          isFetching: false,
-          failureCount: 2,
+          fetchStatus: 'idle',
+          fetchFailureCount: 2,
+          isInvalidated: true,
+        }),
+      )
+    }))
+
+    it('reads when data last landed and how many times it has, and whether a fetch is in flight', fakeAsync(() => {
+      const response = new Subject<string>()
+
+      client
+        .query({ queryKey: ['todos'], queryFn: () => response })
+        .catch(() => {})
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          dataUpdatedAt: 0,
+          dataUpdateCount: 0,
+          fetchStatus: 'fetching',
         }),
       )
 
-      client.invalidateQueries({ queryKey: ['todos'] })
+      tick(1000)
 
+      const landedAt = Date.now()
+
+      response.next('a')
+      response.complete()
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          dataUpdatedAt: landedAt,
+          dataUpdateCount: 1,
+          fetchStatus: 'idle',
+        }),
+      )
+
+      tick(1000)
+      client.setQueryData(['todos'], 'b')
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          dataUpdatedAt: landedAt + 1000,
+          dataUpdateCount: 2,
+        }),
+      )
+    }))
+
+    it("marks a query whose fetch failed as invalidated, until it's back in 'success'", () => {
+      const responses: Array<Subject<string>> = []
+      const todos = {
+        queryKey: ['todos'],
+        queryFn: () => {
+          const response = new Subject<string>()
+
+          responses.push(response)
+
+          return response
+        },
+      }
+      const state = () => client.getQueryState<string>(['todos'])
+
+      client.query(todos).catch(() => {})
+
+      // A first load that hasn't failed isn't marked.
+      expect(state()?.status).toBe('pending')
+      expect(state()?.isInvalidated).toBe(false)
+
+      responses[0].error(new Error('down'))
+
+      expect(state()?.isInvalidated).toBe(true)
+
+      // Tried again with no data, it reads like a first load, still marked.
+      client.query(todos).catch(() => {})
+
+      expect(state()?.status).toBe('pending')
+      expect(state()?.isInvalidated).toBe(true)
+
+      responses[1].next('a')
+      responses[1].complete()
+
+      expect(state()?.isInvalidated).toBe(false)
+
+      // A refetch that fails over data marks it as well, and a cancelled
+      // refetch leaves the mark as the failure left it.
+      client.query(todos).catch(() => {})
+      responses[2].error(new Error('down again'))
+
+      expect(state()?.status).toBe('error')
+      expect(state()?.isInvalidated).toBe(true)
+
+      client.query(todos).catch(() => {})
+      client.cancelQueries({ queryKey: ['todos'] })
+
+      expect(state()?.status).toBe('error')
+      expect(state()?.isInvalidated).toBe(true)
+
+      client.setQueryData(['todos'], 'b')
+
+      expect(state()?.isInvalidated).toBe(false)
+    })
+
+    it('gives the same object until the state changes, and leaves the one read before as it was', () => {
+      client.setQueryData(['todos'], 'a')
+
+      const before = client.getQueryState(['todos'])
+
+      expect(client.getQueryState(['todos'])).toBe(before)
+
+      void client.invalidateQueries({ queryKey: ['todos'] })
+
+      // A new object, which holds the mark.
+      expect(client.getQueryState(['todos'])).not.toBe(before)
       expect(client.getQueryState(['todos'])?.isInvalidated).toBe(true)
+      expect(before?.isInvalidated).toBe(false)
+    })
+
+    it("holds TanStack Query's fields and the four older names, and nothing else", () => {
+      client.setQueryData(['todos'], 'a')
+
+      expect(Object.keys(client.getQueryState(['todos']) ?? {}).sort()).toEqual(
+        [
+          'data',
+          'dataUpdateCount',
+          'dataUpdatedAt',
+          'error',
+          'errorUpdateCount',
+          'errorUpdatedAt',
+          'failureCount',
+          'failureReason',
+          'fetchFailureCount',
+          'fetchFailureReason',
+          'fetchMeta',
+          'fetchStatus',
+          'isFetching',
+          'isInvalidated',
+          'status',
+          'updatedAt',
+        ],
+      )
+    })
+
+    it('reads the four older names as the new ones, until 2.0', fakeAsync(() => {
+      const attempts: Array<Subject<string>> = []
+      // The new names, with the values that the older ones read.
+      const older = ({
+        updatedAt,
+        isFetching,
+        failureCount,
+        failureReason,
+      }: QueryState<unknown, Error>) => ({
+        dataUpdatedAt: updatedAt,
+        fetchStatus: isFetching ? 'fetching' : 'idle',
+        fetchFailureCount: failureCount,
+        fetchFailureReason: failureReason,
+      })
+      const state = () => client.getQueryState(['todos'])!
+
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => {
+            const attempt = new Subject<string>()
+
+            attempts.push(attempt)
+
+            return attempt
+          },
+          retry: 1,
+          retryDelay: 10,
+        })
+        .catch(() => {})
+      attempts[0].error(new Error('first'))
+
+      // A retry in flight, after a failed attempt.
+      expect(state()).toEqual(jasmine.objectContaining(older(state())))
+
+      tick(10)
+      attempts[1].next('a')
+      attempts[1].complete()
+
+      // The data in, at the time it landed.
+      expect(state()).toEqual(jasmine.objectContaining(older(state())))
     }))
   })
 
@@ -1996,7 +2175,7 @@ describe('QueryClient', () => {
       const query = client.getQueryCache().get(['todos'])!
 
       // The first attempt failed, and the retry is waiting.
-      expect(query.state().failureCount).toBe(1)
+      expect(query.state().fetchFailureCount).toBe(1)
 
       client.cancelQueries({ queryKey: ['todos'] })
 
@@ -2004,9 +2183,9 @@ describe('QueryClient', () => {
         jasmine.objectContaining({
           status: 'success',
           data: 'a',
-          failureCount: 0,
-          failureReason: null,
-          isFetching: false,
+          fetchFailureCount: 0,
+          fetchFailureReason: null,
+          fetchStatus: 'idle',
         }),
       )
     }))

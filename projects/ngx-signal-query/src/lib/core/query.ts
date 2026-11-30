@@ -1,4 +1,10 @@
-import { type NgZone, type PendingTasks, signal } from '@angular/core'
+import {
+  type NgZone,
+  type PendingTasks,
+  type Signal,
+  computed,
+  signal,
+} from '@angular/core'
 import {
   type Observable,
   defer,
@@ -17,11 +23,13 @@ import { type Deferred, deferred, isValidTimeout, replaceData } from './utils'
 import { requestOutsideZone } from './zone'
 import type {
   DefaultedQueryOptions,
+  FetchDirection,
   QueryFunction,
   QueryFunctionContext,
   QueryKey,
   QueryOptions,
   QueryState,
+  QueryStatus,
   StructuralSharingValue,
 } from './types'
 
@@ -146,24 +154,31 @@ export type FetchAttempt<TQueryFnData, TData> = (attempt: {
 }) => Observable<TData>
 
 /**
- * Which way a fetch adds a page to the pages a query holds: 'forward' adds
- * the next one, 'backward' the one before the first.
- *
- * @internal
+ * A query's state as the query keeps it, for the query alone. The
+ * {@link QueryState} that everyone else reads is made from it (see
+ * queryStateOf), and documents the fields that have the same name here. Four
+ * go by TanStack Query's names there, with these names kept as deprecated
+ * aliases until 2.0; fetchMeta stands for fetchDirection; and isInvalidated
+ * counts a failed fetch too.
  */
-export type FetchDirection = 'forward' | 'backward'
-
-/**
- * A query's state as the query keeps it: the {@link QueryState}, and what the
- * query records besides: which way its fetch adds a page, how many times data
- * landed in it, and how many of its fetches failed and when the last one did.
- *
- * @internal
- */
-export interface InternalQueryState<TData, TError = Error> extends QueryState<
-  TData,
-  TError
-> {
+interface InternalQueryState<TData, TError = Error> {
+  data: TData | undefined
+  status: QueryStatus
+  error: TError | null
+  /** QueryState.fetchStatus: 'fetching' while this is true. */
+  isFetching: boolean
+  /**
+   * Whether invalidateQueries marked the query stale, under the rules that
+   * QueryState.isInvalidated gives for an invalidation. Unlike that one, a
+   * failed fetch doesn't set it.
+   */
+  isInvalidated: boolean
+  /** QueryState.fetchFailureCount. */
+  failureCount: number
+  /** QueryState.fetchFailureReason. */
+  failureReason: TError | null
+  /** QueryState.dataUpdatedAt. */
+  updatedAt: number
   /**
    * Set as a fetch starts: its direction, or null for a fetch that adds no
    * page. Kept once the fetch lands or fails, so a failure tells which fetch
@@ -171,24 +186,45 @@ export interface InternalQueryState<TData, TError = Error> extends QueryState<
    * status and the error, when a fetch is stopped with nothing in its place.
    */
   fetchDirection: FetchDirection | null
-  /**
-   * How many times data has landed in the query: a fetch's response, or a
-   * write that puts data in it by hand, such as setQueryData or data that a
-   * server render fetched. initialData doesn't count. A stopped fetch leaves
-   * it as it is.
-   */
   dataUpdateCount: number
-  /**
-   * How many of the query's fetches have failed, each counted once, after
-   * its retries, not once for each failed attempt. A stopped fetch leaves it
-   * as it is.
-   */
   errorUpdateCount: number
-  /**
-   * When a fetch of the query last failed, in ms; 0 while none has. A fetch
-   * that succeeds later leaves it as it is, and so does a stopped one.
-   */
   errorUpdatedAt: number
+}
+
+/**
+ * The {@link QueryState} that the app and the rest of the library read, made
+ * from the state that the query keeps.
+ */
+function queryStateOf<TData, TError>(
+  state: InternalQueryState<TData, TError>,
+): QueryState<TData, TError> {
+  return {
+    data: state.data,
+    dataUpdatedAt: state.updatedAt,
+    dataUpdateCount: state.dataUpdateCount,
+    status: state.status,
+    error: state.error,
+    errorUpdatedAt: state.errorUpdatedAt,
+    errorUpdateCount: state.errorUpdateCount,
+    // Nothing waits for the network, so a fetch is never 'paused'.
+    fetchStatus: state.isFetching ? 'fetching' : 'idle',
+    fetchFailureCount: state.failureCount,
+    fetchFailureReason: state.failureReason,
+    fetchMeta: state.fetchDirection
+      ? { fetchMore: { direction: state.fetchDirection } }
+      : null,
+    // A failed fetch marks the query as well, until it's back in 'success':
+    // it's in 'error' then, or 'pending' again while it's tried again with no
+    // data.
+    isInvalidated:
+      state.isInvalidated ||
+      (state.status !== 'success' && state.errorUpdateCount > 0),
+    // The older names, until 2.0.
+    updatedAt: state.updatedAt,
+    isFetching: state.isFetching,
+    failureCount: state.failureCount,
+    failureReason: state.failureReason,
+  }
 }
 
 /**
@@ -201,7 +237,7 @@ export interface InternalQueryState<TData, TError = Error> extends QueryState<
  */
 export function fetchedCount(
   state: Pick<
-    InternalQueryState<unknown, unknown>,
+    QueryState<unknown, unknown>,
     'dataUpdateCount' | 'errorUpdateCount'
   >,
 ): number {
@@ -271,8 +307,7 @@ export function fetchArgsOf<TData, TError, TQueryFnData = TData>(
  * "stale at once". A function that gives undefined has nothing to seed, and
  * the query loads like it would without one; the function is asked again on
  * each call while the query has no data, and seeds it once it gives data.
- * Nothing fetched the seed, so it doesn't count in
- * InternalQueryState.dataUpdateCount.
+ * Nothing fetched the seed, so it doesn't count in QueryState.dataUpdateCount.
  *
  * @internal
  */
@@ -421,6 +456,13 @@ interface InFlightFetch<TData, TError, TQueryFnData> {
 export class Query<TData, TError = Error, TQueryFnData = TData> {
   readonly key: QueryKey
   readonly queryHash: string
+  /**
+   * The state that everything outside the class reads (see queryStateOf):
+   * the same object until the state changes.
+   */
+  readonly state: Signal<Readonly<QueryState<TData, TError>>> = computed(() =>
+    queryStateOf(this.#state()),
+  )
 
   readonly #state = signal<InternalQueryState<TData, TError>>({
     data: undefined,
@@ -436,11 +478,6 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     errorUpdateCount: 0,
     errorUpdatedAt: 0,
   })
-
-  // `state` must follow `#state`: a public field can't precede the private
-  // field it reads during initialization (field init order).
-  // eslint-disable-next-line @typescript-eslint/member-ordering
-  readonly state = this.#state.asReadonly()
 
   /** The fetch in flight; null while nothing is. */
   #inFlight: InFlightFetch<TData, TError, TQueryFnData> | null = null
@@ -650,13 +687,13 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       abortController: new AbortController(),
       // A fetch that replaces one in flight keeps the state the first one
       // started from.
-      before: running?.before ?? this.state(),
+      before: running?.before ?? this.#state(),
       lastAsked: { by, queryFn },
       abortable: false,
       retriesStopped: false,
       // The data the query holds keeps its mark while a fetch that goes on
       // from it, rather than starting over, lands.
-      invalidated: this.state().isInvalidated,
+      invalidated: this.#state().isInvalidated,
       queuedRefetch: null,
       refetchAsked: false,
       removeTask: this.#pendingTasks.add(),
@@ -691,7 +728,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       // stores what it gives: the query function gives the query's own data
       // then (TQueryFnData is TData), though the types can't tell.
       const attemptWith: FetchAttempt<TQueryFnData, TData> =
-        behavior?.({ data: this.state().data, direction }) ??
+        behavior?.({ data: this.#state().data, direction }) ??
         (({ request, startOver }) => {
           startOver()
 
@@ -758,7 +795,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       // response lands, a write made during the fetch included. After the
       // retries: a structuralSharing function that throws fails the fetch
       // rather than retrying it, or leaving it in flight.
-      map((data) => replaceData(this.state().data, data, structuralSharing)),
+      map((data) => replaceData(this.#state().data, data, structuralSharing)),
     )
 
     inFlight.subscription.add(
@@ -778,10 +815,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
             failureReason: null,
             updatedAt: Date.now(),
             fetchDirection: direction ?? null,
-            dataUpdateCount: this.state().dataUpdateCount + 1,
+            dataUpdateCount: this.#state().dataUpdateCount + 1,
             // Earlier failures stay counted, with the time of the last one.
-            errorUpdateCount: this.state().errorUpdateCount,
-            errorUpdatedAt: this.state().errorUpdatedAt,
+            errorUpdateCount: this.#state().errorUpdateCount,
+            errorUpdatedAt: this.#state().errorUpdatedAt,
           })
           // The app's callbacks come before #refetchIfAsked starts the
           // refetch queued during the fetch: that refetch may land at once,
@@ -864,7 +901,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   ): Promise<TData> {
     const running = this.#inFlight
 
-    if (!running || this.state().data !== undefined) {
+    if (!running || this.#state().data !== undefined) {
       return this.fetch(args, { cancelRefetch: true, by })
     }
 
@@ -896,8 +933,8 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   /**
    * Without a structuralSharing setting the data is stored as is: which one
    * a write uses is the client's to resolve. A write counts in
-   * InternalQueryState.dataUpdateCount, unless it's a `seed`: initialData,
-   * which nothing fetched.
+   * QueryState.dataUpdateCount, unless it's a `seed`: initialData, which
+   * nothing fetched.
    */
   setData(
     data: TData,
@@ -917,8 +954,8 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       status: 'success',
       error: null,
       isInvalidated: false,
-      failureCount: 0,
-      failureReason: null,
+      // failureCount and failureReason stay as they are: they're the latest
+      // fetch's, and a write doesn't end a fetch, which may still be retrying.
       updatedAt,
       dataUpdateCount: seed ? state.dataUpdateCount : state.dataUpdateCount + 1,
     }))
@@ -926,7 +963,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     // A write made during a fetch is what stopping the fetch goes back to.
     // It leaves the fetch's `invalidated` as it is: the response replaces
     // the write when it lands, and may have been read before the change.
-    if (this.#inFlight) this.#inFlight.before = this.state()
+    if (this.#inFlight) this.#inFlight.before = this.#state()
 
     // A write counts as use: a query nobody observes is kept for another
     // gcTime, so a setQueryData write isn't collected before anyone shows it.
@@ -941,15 +978,18 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   restore(
     data: TData,
     {
-      updatedAt,
+      dataUpdatedAt,
       ...counts
     }: Pick<
-      InternalQueryState<TData, TError>,
-      'updatedAt' | 'dataUpdateCount' | 'errorUpdateCount' | 'errorUpdatedAt'
+      QueryState<TData, TError>,
+      | 'dataUpdatedAt'
+      | 'dataUpdateCount'
+      | 'errorUpdateCount'
+      | 'errorUpdatedAt'
     >,
   ): void {
     // As a seed, so the write itself adds nothing to the counts taken over.
-    this.setData(data, { updatedAt, seed: true })
+    this.setData(data, { updatedAt: dataUpdatedAt, seed: true })
     this.#state.update((state) => ({ ...state, ...counts }))
   }
 
@@ -963,7 +1003,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   }
 
   shouldFetch(staleTime: number): boolean {
-    const state = this.state()
+    const state = this.#state()
 
     return (
       state.status !== 'success' ||
@@ -977,7 +1017,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
    * holds, as in TanStack, or a CancelledError if it holds none.
    */
   cancel(): void {
-    const { data } = this.state()
+    const { data } = this.#state()
     const fetching = this.#inFlight !== null
 
     this.#stop((outcome) =>
@@ -1008,7 +1048,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
    * refetch, rather than depending on whether a millisecond happened to pass.
    */
   #isStale(staleTime: number): boolean {
-    return Date.now() - this.state().updatedAt >= staleTime
+    return Date.now() - this.#state().updatedAt >= staleTime
   }
 
   /**

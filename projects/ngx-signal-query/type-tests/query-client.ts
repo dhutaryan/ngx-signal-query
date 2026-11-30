@@ -7,10 +7,14 @@ import {
   mutationOptions,
   queryOptions,
   type DefaultedQueryOptions,
+  type FetchDirection,
+  type FetchMeta,
+  type FetchStatus,
   type InfiniteData,
   type QueryClient,
   type QueryKey,
   type QueryState,
+  type QueryStatus,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -521,3 +525,30 @@ if (todoState) {
   // @ts-expect-error -- read-only
   todoState.status = 'error'
 }
+
+// The state has TanStack Query's field names, and the four older ones until
+// 2.0: these fields and no others, nothing of what the query keeps besides.
+expectTypeOf<QueryState<Todo, ApiError>>().toEqualTypeOf<{
+  data: Todo | undefined
+  dataUpdatedAt: number
+  dataUpdateCount: number
+  status: QueryStatus
+  error: ApiError | null
+  errorUpdatedAt: number
+  errorUpdateCount: number
+  fetchStatus: FetchStatus
+  fetchFailureCount: number
+  fetchFailureReason: ApiError | null
+  fetchMeta: FetchMeta | null
+  isInvalidated: boolean
+  updatedAt: number
+  isFetching: boolean
+  failureCount: number
+  failureReason: ApiError | null
+}>()
+
+// fetchMeta tells which way an infinite query's latest fetch adds a page.
+expectTypeOf<FetchMeta>().toEqualTypeOf<{
+  fetchMore?: { direction: FetchDirection }
+}>()
+expectTypeOf<FetchDirection>().toEqualTypeOf<'forward' | 'backward'>()

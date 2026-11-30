@@ -313,7 +313,7 @@ Don't prefetch a list with `fetchQuery()`: it fetches a plain query, so called w
 
 - **`fetchNextPage()` waits for a fetch in flight.** It takes no options, and acts as TanStack's does with `cancelRefetch: false`. TanStack's default cancels the fetch in flight instead: during a refetch, it adds the next page to the pages read before the change, so pages from before and after it show side by side, and the refetch is lost.
 - **At the end of the list nothing is fetched.** TanStack runs a fetch that brings nothing new, yet moves `dataUpdatedAt` and clears the stale mark.
-- **The first page that `fetchNextPage()` loads, while the list holds none, is a first load.** `isFetchingNextPage()` and `isFetchNextPageError()` stay `false` for it; TanStack counts it as a next page.
+- **The first page that `fetchNextPage()` loads, while the list holds none, is a first load.** `isFetchingNextPage()` and `isFetchNextPageError()` stay `false` for it, and the state's `fetchMeta` is `null`; TanStack counts it as a next page.
 - **A page added to stale pages keeps the stale mark.** In TanStack it clears it.
 - **A page that comes back `undefined` fails the fetch.** TanStack keeps it as a page.
 - **A `maxPages` below `0` keeps every page, as an unset one does.** In TanStack the list stays empty.
