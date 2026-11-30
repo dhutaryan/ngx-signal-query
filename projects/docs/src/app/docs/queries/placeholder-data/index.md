@@ -46,7 +46,7 @@ Because `status()` is `'success'`, you need another way to know the data is only
 
 It's `true` while the placeholder is on screen and flips to `false` when the real data replaces it. Use it to dim the UI, show a subtle spinner, or disable actions that shouldn't run against fake data.
 
-> `isFetching()` stays `true` the whole time the real request is running — the placeholder only masks the _loading_ state (`isLoading()` is `false`), not the fact that a fetch is happening.
+> `isFetching()` stays `true` the whole time the real request is running — the placeholder only masks the _loading_ state (`isLoading()` is `false`), not the fact that a fetch is happening. `isRefetching()` is `true` meanwhile: the placeholder counts as data on screen, so the load reads as a background refetch.
 
 ## A value or a function
 

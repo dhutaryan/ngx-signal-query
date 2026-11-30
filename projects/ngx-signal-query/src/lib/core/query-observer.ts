@@ -17,6 +17,7 @@ import { startPolling } from './polling'
 import { QueryClient } from './query-client'
 import {
   applyInitialData,
+  fetchedCount,
   type FetchArgs,
   type InternalQueryState,
   type Query,
@@ -24,6 +25,7 @@ import {
 } from './query'
 import type {
   DefaultedQueryOptions,
+  FetchStatus,
   PlaceholderDataFunction,
   QueryFunction,
   QueryKey,
@@ -224,8 +226,7 @@ export function createQueryObserver<
   }
 
   // The query the observer turned to last: isFetchedAfterMount tells from it
-  // whether something has landed in the query since (see
-  // InternalQueryState.fetchedCount).
+  // whether something has landed in the query since (see fetchedCount).
   const since = signal<TurnedTo | undefined>(undefined)
 
   // `since` as it was when the effects last switched the observer to a query
@@ -266,7 +267,7 @@ export function createQueryObserver<
       since.set(
         switchedSince?.q === q
           ? switchedSince
-          : { q, fetchedCount: q.state().fetchedCount },
+          : { q, fetchedCount: fetchedCount(q.state()) },
       )
     }
 
@@ -647,18 +648,40 @@ export function createQueryObserver<
     dataUpdatedAt: computed(() => query().state().updatedAt),
     status: computed(() => resolved().status),
     error: computed(() => query().state().error),
+    errorUpdatedAt: computed(() => query().state().errorUpdatedAt),
+    errorUpdateCount: computed(() => query().state().errorUpdateCount),
     isFetching: computed(() => query().state().isFetching),
+    // Nothing waits for the network, so a fetch is never 'paused'.
+    fetchStatus: computed(
+      (): FetchStatus => (query().state().isFetching ? 'fetching' : 'idle'),
+    ),
     // A fetch in flight with no data to show: the first one, or a new attempt
     // after a failure. An active placeholder counts as data — the UI shows it,
     // not a loading state.
     isLoading: computed(
       () => query().state().isFetching && resolved().status === 'pending',
     ),
+    // A fetch in flight with data to show, a placeholder included: the
+    // fetches that isLoading leaves out.
+    isRefetching: computed(
+      () => query().state().isFetching && resolved().status !== 'pending',
+    ),
     isPending: computed(() => resolved().status === 'pending'),
     isSuccess: computed(() => resolved().status === 'success'),
     isError: computed(() => resolved().status === 'error'),
+    // A placeholder shows only while the query is 'pending', so in 'error'
+    // resolved() holds the query's own data.
+    isLoadingError: computed(
+      () => resolved().status === 'error' && resolved().data === undefined,
+    ),
+    isRefetchError: computed(
+      () => resolved().status === 'error' && resolved().data !== undefined,
+    ),
     isPlaceholderData: computed(() => resolved().isPlaceholderData),
-    isFetched: computed(() => query().state().fetchedCount > 0),
+    // The same `enabled` that the fetch and polling effects read, so the
+    // signal never disagrees with what they do.
+    isEnabled: enabled,
+    isFetched: computed(() => fetchedCount(query().state()) > 0),
     // query() first: a first read resolves the query, which sets `since`.
     // Until the effects catch up with a query the observer has turned to,
     // the observed query has nothing landed since.
@@ -666,7 +689,9 @@ export function createQueryObserver<
       const q = query()
       const turnedTo = since()
 
-      return turnedTo?.q === q && q.state().fetchedCount > turnedTo.fetchedCount
+      return (
+        turnedTo?.q === q && fetchedCount(q.state()) > turnedTo.fetchedCount
+      )
     }),
     failureCount: computed(() => query().state().failureCount),
     failureReason: computed(() => query().state().failureReason),

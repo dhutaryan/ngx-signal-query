@@ -1136,6 +1136,115 @@ describe('injectInfiniteQuery', () => {
     })
   })
 
+  // They're about a refetch of the list: a fetch of the next or previous
+  // page has signals of its own.
+  describe('isRefetching and isRefetchError', () => {
+    // The list's options from the middle of the list, so there's a page on
+    // either side, with getPreviousPageParam too.
+    const fromMiddle = (api: Server, options: Partial<ListOptions> = {}) =>
+      listOptions(api, {
+        initialPageParam: 4,
+        getPreviousPageParam: (firstPage) => firstPage.previous,
+        ...options,
+      })
+
+    it('leave out a fetch of the next or previous page in flight, which fetchStatus still shows', () => {
+      const api = server()
+      const { result } = mount(() => fromMiddle(api))
+
+      api.hold.add(6)
+      void result.fetchNextPage()
+
+      expect(result.isFetchingNextPage()).toBeTrue()
+      expect(result.fetchStatus()).toBe('fetching')
+      expect(result.isRefetching()).toBeFalse()
+
+      api.answer(6)
+      api.hold.add(2)
+      void result.fetchPreviousPage()
+
+      expect(result.isFetchingPreviousPage()).toBeTrue()
+      expect(result.fetchStatus()).toBe('fetching')
+      expect(result.isRefetching()).toBeFalse()
+    })
+
+    it('leave out a failed fetch of the next or previous page, which counts as a failed fetch', () => {
+      const api = server()
+      const { result } = mount(() => fromMiddle(api, { retry: 0 }))
+
+      api.failOnce.add(6)
+      void result.fetchNextPage()
+
+      expect(result.isFetchNextPageError()).toBeTrue()
+      expect(result.isRefetchError()).toBeFalse()
+      expect(result.errorUpdateCount()).toBe(1)
+      expect(result.errorUpdatedAt()).toBeGreaterThan(0)
+
+      api.failOnce.add(2)
+      void result.fetchPreviousPage()
+
+      expect(result.isFetchPreviousPageError()).toBeTrue()
+      expect(result.isRefetchError()).toBeFalse()
+      expect(result.errorUpdateCount()).toBe(2)
+    })
+
+    it('read a first load of the list as fetching, not as a refetch', () => {
+      const api = server()
+
+      api.hold.add(0)
+
+      const { result } = mount(() => listOptions(api))
+
+      expect(result.fetchStatus()).toBe('fetching')
+      expect(result.isRefetching()).toBeFalse()
+    })
+
+    it('read a failed first load of the list as a load error, not as a refetch error', () => {
+      const api = server()
+
+      api.failOnce.add(0)
+
+      const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+      expect(result.isLoadingError()).toBeTrue()
+      expect(result.isRefetchError()).toBeFalse()
+    })
+
+    it('read a refetch of the list as one, and its failure as a refetch error', () => {
+      const api = server()
+      const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+      api.hold.add(0)
+      void result.refetch()
+
+      expect(result.isRefetching()).toBeTrue()
+
+      api.answer(0)
+      api.failOnce.add(0)
+      void result.refetch()
+
+      expect(result.isRefetchError()).toBeTrue()
+      expect(result.isFetchNextPageError()).toBeFalse()
+    })
+
+    // The latest fetch decides, as with isFetchNextPageError(): the failure
+    // of a page shows as a refetch error while a refetch made after it runs.
+    it('read the failure of a page as a refetch error while a refetch of the list runs after it', () => {
+      const api = server()
+      const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+      api.failOnce.add(2)
+      void result.fetchNextPage()
+      api.hold.add(0)
+      void result.refetch()
+
+      expect(result.error()?.message).toBe('page 2 failed')
+      expect(result.isFetchNextPageError()).toBeFalse()
+      expect(result.isRefetching()).toBeTrue()
+      expect(result.isRefetchError()).toBeTrue()
+    })
+  })
+
   describe('injection context', () => {
     it('throws when called outside an injection context', () => {
       const api = server()

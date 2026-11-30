@@ -8,6 +8,7 @@ import {
   queryOptions,
   withDefaultOptions,
   type DefinedQueryResult,
+  type FetchStatus,
   type QueryKey,
   type QueryResult,
   type QueryStatus,
@@ -32,6 +33,19 @@ expectTypeOf(todos.data()).toEqualTypeOf<Todo[] | undefined>()
 expectTypeOf(todos.isFetched()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isFetchedAfterMount()).toEqualTypeOf<boolean>()
 
+// What the fetch is doing, which failure the query shows, whether the options
+// leave it enabled, and when its fetches failed.
+expectTypeOf(todos.fetchStatus()).toEqualTypeOf<FetchStatus>()
+expectTypeOf(todos.isRefetching()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isLoadingError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isRefetchError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isEnabled()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.errorUpdatedAt()).toEqualTypeOf<number>()
+expectTypeOf(todos.errorUpdateCount()).toEqualTypeOf<number>()
+
+// 'paused' is in the type, though nothing sets it.
+expectTypeOf<FetchStatus>().toEqualTypeOf<'fetching' | 'paused' | 'idle'>()
+
 // initialData
 
 // A seed that's always there gives the query data from its first read, so
@@ -46,6 +60,11 @@ const seeded = injectQuery(() => ({
 }))
 
 expectTypeOf(seeded.data()).toEqualTypeOf<Todo[]>()
+// Only data() differs from a QueryResult: the other signals are the same,
+// such as fetchStatus() and the error fields.
+expectTypeOf(seeded.fetchStatus()).toEqualTypeOf<FetchStatus>()
+expectTypeOf(seeded.isRefetchError()).toEqualTypeOf<boolean>()
+expectTypeOf(seeded.errorUpdatedAt()).toEqualTypeOf<number>()
 
 const seededLazily = injectQuery(() => ({
   queryKey: ['todos'],

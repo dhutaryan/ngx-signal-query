@@ -18,6 +18,8 @@ What it _keeps_:
 
 It stays in `status() === 'pending'` while it has no data. Careful with that — see [`isPending` does not mean "loading"](/queries/dependent-queries#ispending-does-not-mean-loading).
 
+`isEnabled()` reads the option: it's `false` while the query is disabled, even while `refetch()`, or another component that shows the key, fetches it. `isFetching()` tells you about that fetch.
+
 ## Lazy queries
 
 The common case: don't fetch until the user has actually asked for something. A search box shouldn't hit the server with an empty term:
@@ -82,6 +84,6 @@ Useful for anything expensive that shouldn't run unless asked — reports, expor
 
 TanStack Query has a separate notion of a _paused_ query: one that wants to run but can't, because the network is offline (`networkMode`). It shows up as a distinct `fetchStatus` of `'paused'`.
 
-None of that exists here. There's no `networkMode`, no `'paused'` state, and nothing waits for the network — a query with no connection simply fails and goes through the normal retry path.
+None of that exists here. There's no `networkMode`, and nothing waits for the network — a query with no connection simply fails and goes through the normal retry path. `fetchStatus()` is here, and its type has `'paused'`, but nothing sets it: it's `'fetching'` while a fetch is in flight and `'idle'` otherwise, as `isFetching()` is.
 
 So `enabled` is the only lever: a query either may fetch, or it may not.

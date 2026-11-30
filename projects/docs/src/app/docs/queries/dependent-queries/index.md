@@ -53,6 +53,7 @@ Here's the sharp edge. A query has three states — `'pending'`, `'success'`, `'
 projects.isPending() // true  — no data yet (correct, but easy to misread)
 projects.isFetching() // false — nothing is in flight
 projects.isLoading() // false — not actually loading
+projects.isEnabled() // false — its options hold it back
 ```
 
 If you render a spinner on `isPending()`, it will spin **forever** while the query is disabled — nothing is happening, and nothing will, until the dependency arrives.
@@ -78,6 +79,8 @@ Use **`isLoading()`** for "a request is genuinely in flight, and there's no data
 {% endraw %}
 
 Recall from [Overview](/queries/overview) that `isLoading()` is exactly `isFetching() && isPending()` — which is why it correctly stays `false` for a query that hasn't been allowed to start.
+
+To show the user that the query waits for something, read `isEnabled()`: it's `false` until `enabled` lets the query fetch.
 
 ## Showing the whole chain
 

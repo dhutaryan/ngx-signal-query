@@ -5,6 +5,7 @@ import {
   injectQueries,
   keepPreviousData,
   queryOptions,
+  type FetchStatus,
   type QueryKey,
 } from 'ngx-signal-query'
 
@@ -25,6 +26,13 @@ const todos = injectQueries(() => ({
 expectTypeOf(todos()[0].data()).toEqualTypeOf<Todo | undefined>()
 expectTypeOf(todos()[0].isFetched()).toEqualTypeOf<boolean>()
 expectTypeOf(todos()[0].isFetchedAfterMount()).toEqualTypeOf<boolean>()
+expectTypeOf(todos()[0].fetchStatus()).toEqualTypeOf<FetchStatus>()
+expectTypeOf(todos()[0].isRefetching()).toEqualTypeOf<boolean>()
+expectTypeOf(todos()[0].isLoadingError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos()[0].isRefetchError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos()[0].isEnabled()).toEqualTypeOf<boolean>()
+expectTypeOf(todos()[0].errorUpdatedAt()).toEqualTypeOf<number>()
+expectTypeOf(todos()[0].errorUpdateCount()).toEqualTypeOf<number>()
 
 // queryFn's context
 

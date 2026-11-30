@@ -1209,22 +1209,38 @@ describe('Query', () => {
     }))
   })
 
-  describe('fetchedCount', () => {
-    it('counts each fetch that lands, with data or with an error', () => {
+  describe('dataUpdateCount, errorUpdateCount and errorUpdatedAt', () => {
+    it('count each fetch that lands by its outcome, and keep the time of the last failure', fakeAsync(() => {
       const { query } = createQuery<number>()
 
-      expect(query.state().fetchedCount).toBe(0)
+      expect(query.state().dataUpdateCount).toBe(0)
+      expect(query.state().errorUpdateCount).toBe(0)
+      expect(query.state().errorUpdatedAt).toBe(0)
 
       query.fetch({ queryFn: () => of(1) })
 
-      expect(query.state().fetchedCount).toBe(1)
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(0)
+
+      tick(100)
+
+      const failedAt = Date.now()
 
       query.fetch({ queryFn: () => throwError(() => new Error('down')) })
 
-      expect(query.state().fetchedCount).toBe(2)
-    })
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(1)
+      expect(query.state().errorUpdatedAt).toBe(failedAt)
 
-    it('counts a fetch once, with its outcome, however many attempts it takes', fakeAsync(() => {
+      tick(100)
+      query.fetch({ queryFn: () => of(2) })
+
+      expect(query.state().dataUpdateCount).toBe(2)
+      expect(query.state().errorUpdateCount).toBe(1)
+      expect(query.state().errorUpdatedAt).toBe(failedAt)
+    }))
+
+    it('count a fetch once, with its outcome, however many attempts it takes', fakeAsync(() => {
       const { query } = createQuery<number>()
       let attempts = 0
 
@@ -1234,21 +1250,41 @@ describe('Query', () => {
         retry: 2,
         retryDelay: 10,
       })
-
-      expect(query.state().fetchedCount).toBe(0)
-
       tick(10)
 
       expect(query.state().failureCount).toBe(2)
-      expect(query.state().fetchedCount).toBe(0)
+      expect(query.state().dataUpdateCount).toBe(0)
+      expect(query.state().errorUpdateCount).toBe(0)
 
       tick(10)
 
       expect(query.state().data).toBe(3)
-      expect(query.state().fetchedCount).toBe(1)
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(0)
     }))
 
-    it("doesn't count a fetch that is cancelled or replaced", () => {
+    it('count a failed fetch once, at the time its last attempt fails', fakeAsync(() => {
+      const { query } = createQuery<number>()
+
+      query.fetch({
+        queryFn: () => throwError(() => new Error('down')),
+        retry: 2,
+        retryDelay: 10,
+      })
+      tick(10)
+
+      expect(query.state().failureCount).toBe(2)
+      expect(query.state().errorUpdateCount).toBe(0)
+      expect(query.state().errorUpdatedAt).toBe(0)
+
+      tick(10)
+
+      expect(query.state().status).toBe('error')
+      expect(query.state().errorUpdateCount).toBe(1)
+      expect(query.state().errorUpdatedAt).toBe(Date.now())
+    }))
+
+    it("don't count a fetch that is cancelled or replaced", () => {
       const { query } = createQuery<number>()
       const cancelled = new Subject<number>()
       const replaced = new Subject<number>()
@@ -1258,29 +1294,32 @@ describe('Query', () => {
       query.fetch({ queryFn: () => cancelled })
       query.cancel()
 
-      expect(query.state().fetchedCount).toBe(1)
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(0)
 
       query.fetch({ queryFn: () => replaced })
       query.fetch({ queryFn: () => replacing }, { cancelRefetch: true })
 
-      expect(query.state().fetchedCount).toBe(1)
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(0)
 
       replacing.next(2)
 
-      expect(query.state().fetchedCount).toBe(2)
+      expect(query.state().dataUpdateCount).toBe(2)
     })
 
-    it('counts a write by hand, but not a seed of initialData', () => {
+    it('count a write by hand as data, but not a seed of initialData', () => {
       const { query } = createQuery<number>()
 
       applyInitialData(query, { initialData: 1 })
 
       expect(query.state().data).toBe(1)
-      expect(query.state().fetchedCount).toBe(0)
+      expect(query.state().dataUpdateCount).toBe(0)
 
       query.setData(2)
 
-      expect(query.state().fetchedCount).toBe(1)
+      expect(query.state().dataUpdateCount).toBe(1)
+      expect(query.state().errorUpdateCount).toBe(0)
     })
   })
 

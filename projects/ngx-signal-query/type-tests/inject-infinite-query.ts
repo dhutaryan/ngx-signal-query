@@ -7,6 +7,7 @@ import {
   injectInfiniteQuery,
   keepPreviousData,
   type DefinedInfiniteQueryResult,
+  type FetchStatus,
   type InfiniteData,
   type InfiniteQueryResult,
   type QueryKey,
@@ -34,6 +35,13 @@ expectTypeOf(todos.data()).toEqualTypeOf<
 expectTypeOf(todos.error()).toEqualTypeOf<Error | null>()
 expectTypeOf(todos.isFetched()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isFetchedAfterMount()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.fetchStatus()).toEqualTypeOf<FetchStatus>()
+expectTypeOf(todos.isRefetching()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isLoadingError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isRefetchError()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.isEnabled()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.errorUpdatedAt()).toEqualTypeOf<number>()
+expectTypeOf(todos.errorUpdateCount()).toEqualTypeOf<number>()
 
 // A Promise page, and a key with `as const`, whose type the query function
 // gets.
