@@ -102,10 +102,10 @@ export class QueryClient {
   /**
    * Merges per-query options with the configured defaults, filling in
    * `staleTime`, `gcTime`, `retry`, `retryDelay`, `structuralSharing`,
-   * `refetchOnWindowFocus`, `refetchOnReconnect` and
-   * `refetchIntervalInBackground`. Used internally by {@link injectQuery}.
-   * An infinite list's definition fits too: the defaults don't depend on what
-   * `queryFn` gives.
+   * `refetchOnWindowFocus`, `refetchOnReconnect`, `refetchOnMount`,
+   * `retryOnMount` and `refetchIntervalInBackground`. Used internally by
+   * {@link injectQuery}. An infinite list's definition fits too: the defaults
+   * don't depend on what `queryFn` gives.
    *
    * On the server a query doesn't poll, whatever its `refetchInterval`, and
    * doesn't retry a failure unless the query or the app sets `retry`, so the
@@ -135,6 +135,9 @@ export class QueryClient {
         options.refetchOnWindowFocus ?? defaults?.refetchOnWindowFocus ?? true,
       refetchOnReconnect:
         options.refetchOnReconnect ?? defaults?.refetchOnReconnect ?? true,
+      refetchOnMount:
+        options.refetchOnMount ?? defaults?.refetchOnMount ?? true,
+      retryOnMount: options.retryOnMount ?? defaults?.retryOnMount ?? true,
       refetchInterval: this.#onServer ? false : options.refetchInterval,
       refetchIntervalInBackground:
         options.refetchIntervalInBackground ??
@@ -538,10 +541,11 @@ export class QueryClient {
    * refetches once, however many times it's asked to meanwhile, unless a
    * retry of that fetch already started after the call. A query with no
    * enabled observer keeps the stale mark and refetches as soon as one
-   * appears. A fetch of it already in flight still lands, and the query
-   * stays marked: an observer that appears meanwhile waits for that fetch,
-   * and the query refetches the next time stale data would. Commonly called
-   * after a mutation succeeds.
+   * appears, unless that's a component that starts showing it with
+   * `refetchOnMount: false`. A fetch of it already in flight still lands, and
+   * the query stays marked: an observer that appears meanwhile waits for that
+   * fetch, and the query refetches the next time stale data would. Commonly
+   * called after a mutation succeeds.
    *
    * Resolves once those refetches have settled, so a mutation hook that
    * returns it keeps the mutation pending until the data is fresh. It never
@@ -561,9 +565,11 @@ export class QueryClient {
 
       queries.forEach((query) => query.invalidate())
 
-      // An inactive query refetches when next observed, as shouldFetch sees
-      // the flag. A fetch of it already running lands and leaves the flag
-      // set (see Query#invalidate).
+      // An inactive query refetches when next observed, since shouldFetch
+      // sees isInvalidated: on a key switch to it, once enabled turns true,
+      // and when a component starts showing it, if its refetchOnMount allows.
+      // A fetch of it already running lands and leaves isInvalidated set (see
+      // Query#invalidate).
       return filters?.refetchType === 'none'
         ? Promise.resolve()
         : whenAllSettled(queries.map((query) => query.refetchIfActive()))

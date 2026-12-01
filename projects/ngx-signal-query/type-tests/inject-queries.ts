@@ -59,3 +59,23 @@ const todoQuery = (id: number) =>
 const fromDefinitions = injectQueries(() => ({ queries: ids.map(todoQuery) }))
 
 expectTypeOf(fromDefinitions()[0].data()).toEqualTypeOf<Todo | undefined>()
+
+// refetchOnMount and retryOnMount
+
+// An entry's functions get the state of its data. Inside `ids.map()` they
+// don't, as refetchInterval's doesn't: TypeScript types the callback before
+// it knows the data type, so the state's data is unknown there. Written in a
+// definition, they get it (see query-options.ts).
+injectQueries(() => ({
+  queries: [
+    {
+      queryKey: ['todo', 1],
+      queryFn: () => http.get<Todo>('/api/todos/1'),
+      refetchOnMount: ({ state }) => {
+        expectTypeOf(state.data).toEqualTypeOf<Todo | undefined>()
+
+        return !state.data?.done
+      },
+    },
+  ],
+}))

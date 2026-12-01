@@ -34,7 +34,7 @@ On the server a query never polls, retries only if `retry` is set here or on the
 
 ## What you can default
 
-For queries, these eight:
+For queries, these ten:
 
 ```ts
 type DefaultQueryOptions = {
@@ -45,6 +45,8 @@ type DefaultQueryOptions = {
   structuralSharing?: StructuralSharingValue
   refetchOnWindowFocus?: boolean | 'always'
   refetchOnReconnect?: boolean | 'always'
+  refetchOnMount?: RefetchOnValue
+  retryOnMount?: RetryOnMountValue
   refetchIntervalInBackground?: boolean
 }
 ```

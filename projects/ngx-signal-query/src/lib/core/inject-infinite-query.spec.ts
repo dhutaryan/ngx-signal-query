@@ -225,6 +225,20 @@ describe('injectInfiniteQuery', () => {
       expect(result.data()).toEqual(threePages(api))
     })
 
+    it("on mount fetches fresh pages again too, with refetchOnMount: 'always'", () => {
+      const api = server()
+
+      client.setQueryData(['list'], threePages(api))
+      api.version = 1
+
+      const { result } = mount(() =>
+        listOptions(api, { staleTime: Infinity, refetchOnMount: 'always' }),
+      )
+
+      expect(api.sent).toEqual([0, 2, 4])
+      expect(result.data()).toEqual(threePages(api))
+    })
+
     // As in the issue: with item 1 gone, asking for the params the pages
     // were fetched with, 0, 2 and 4, would bring item 2 twice.
     it('by invalidateQueries() fetches each next page with the param the page just fetched gives, not the one it was fetched with', () => {

@@ -405,3 +405,76 @@ injectQuery(() => ({
   queryFn: () => http.get<Todo[]>('/api/todos'),
   refetchInterval: pollUntilFailed,
 }))
+
+// refetchOnMount and retryOnMount
+
+// Both take a value...
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchOnMount: 'always',
+  retryOnMount: false,
+}))
+
+// ...or a function of the query's state, with the data and error types,
+// read-only like refetchInterval's.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchOnMount: ({ state }) => {
+    expectTypeOf(state).toEqualTypeOf<Readonly<QueryState<Todo[], Error>>>()
+    // @ts-expect-error -- read-only
+    state.status = 'error'
+
+    return state.data?.length === 0 ? 'always' : true
+  },
+  retryOnMount: ({ state }) => {
+    expectTypeOf(state).toEqualTypeOf<Readonly<QueryState<Todo[], Error>>>()
+
+    return state.errorUpdateCount < 3
+  },
+}))
+
+// 'always' is refetchOnMount's alone, and a function gives only what the
+// value can be.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- a boolean or a function only
+  retryOnMount: 'always',
+}))
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- true, false or 'always'
+  refetchOnMount: () => 'never',
+}))
+
+// withDefaultOptions takes both, a function getting any query's state...
+withDefaultOptions({
+  queries: {
+    refetchOnMount: ({ state }) => {
+      expectTypeOf(state).toEqualTypeOf<
+        Readonly<QueryState<unknown, unknown>>
+      >()
+
+      return state.status !== 'error'
+    },
+    retryOnMount: false,
+  },
+})
+
+// ...so one written for a query's own error type doesn't fit there.
+const retryUnlessMissing = ({
+  state,
+}: {
+  state: QueryState<Todo, HttpErrorResponse>
+}) => state.error?.status !== 404
+
+injectQuery<Todo, HttpErrorResponse>(() => ({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  retryOnMount: retryUnlessMissing,
+}))
+// @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+withDefaultOptions({ queries: { retryOnMount: retryUnlessMissing } })

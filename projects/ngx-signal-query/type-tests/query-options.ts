@@ -220,3 +220,22 @@ expectTypeOf(client.query(seededList)).resolves.toEqualTypeOf<Todo[]>()
 const both = injectQueries(() => ({ queries: [seededList, list] }))
 
 expectTypeOf(both()[0].data()).toEqualTypeOf<Todo[] | undefined>()
+
+// refetchOnMount and retryOnMount
+
+// A definition's functions get the state of its data, and injectQuery still
+// takes the definition.
+const todoList = queryOptions({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchOnMount: ({ state }) => {
+    expectTypeOf(state.data).toEqualTypeOf<Todo[] | undefined>()
+
+    // A list where everything is done doesn't change any more.
+    return !state.data?.every((todo) => todo.done)
+  },
+})
+
+expectTypeOf(injectQuery(() => todoList).data()).toEqualTypeOf<
+  Todo[] | undefined
+>()

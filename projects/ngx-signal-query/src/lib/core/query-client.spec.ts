@@ -105,10 +105,13 @@ describe('QueryClient', () => {
       expect(typeof defaulted.retryDelay).toBe('function')
       expect(defaulted.refetchOnWindowFocus).toBe(true)
       expect(defaulted.refetchOnReconnect).toBe(true)
+      expect(defaulted.refetchOnMount).toBe(true)
+      expect(defaulted.retryOnMount).toBe(true)
       expect(defaulted.refetchIntervalInBackground).toBe(false)
     })
 
     it('keeps explicitly provided options', () => {
+      const retryOnMount = (): boolean => false
       const defaulted = client.defaultQueryOptions({
         queryKey: ['a'],
         queryFn: () => of(1),
@@ -117,6 +120,8 @@ describe('QueryClient', () => {
         retry: 1,
         refetchOnWindowFocus: 'always',
         refetchOnReconnect: false,
+        refetchOnMount: 'always',
+        retryOnMount,
         refetchIntervalInBackground: true,
       })
 
@@ -125,6 +130,9 @@ describe('QueryClient', () => {
       expect(defaulted.retry).toBe(1)
       expect(defaulted.refetchOnWindowFocus).toBe('always')
       expect(defaulted.refetchOnReconnect).toBe(false)
+      expect(defaulted.refetchOnMount).toBe('always')
+      // A function is asked later, with the query's state.
+      expect(defaulted.retryOnMount).toBe(retryOnMount)
       expect(defaulted.refetchIntervalInBackground).toBe(true)
     })
 
@@ -204,6 +212,8 @@ describe('QueryClient', () => {
                 retryDelay: 100,
                 refetchOnWindowFocus: false,
                 refetchOnReconnect: false,
+                refetchOnMount: false,
+                retryOnMount: false,
                 refetchIntervalInBackground: true,
               },
             }),
@@ -224,6 +234,8 @@ describe('QueryClient', () => {
       expect(defaulted.retry).toBe(5)
       expect(defaulted.refetchOnWindowFocus).toBe(false)
       expect(defaulted.refetchOnReconnect).toBe(false)
+      expect(defaulted.refetchOnMount).toBe(false)
+      expect(defaulted.retryOnMount).toBe(false)
       expect(defaulted.refetchIntervalInBackground).toBe(true)
     })
 
@@ -234,6 +246,8 @@ describe('QueryClient', () => {
         staleTime: 0,
         gcTime: 1000,
         refetchOnWindowFocus: 'always',
+        refetchOnMount: 'always',
+        retryOnMount: true,
         refetchIntervalInBackground: false,
       })
 
@@ -242,6 +256,8 @@ describe('QueryClient', () => {
       expect(defaulted.retry).toBe(5)
       expect(defaulted.refetchOnWindowFocus).toBe('always')
       expect(defaulted.refetchOnReconnect).toBe(false)
+      expect(defaulted.refetchOnMount).toBe('always')
+      expect(defaulted.retryOnMount).toBe(true)
       expect(defaulted.refetchIntervalInBackground).toBe(false)
     })
 
