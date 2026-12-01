@@ -232,3 +232,22 @@ declare function showAny(
 
 showSaved(seeded)
 showAny(seeded)
+
+// refetchOnMount and retryOnMount
+
+// Their functions get the state of the pages.
+injectInfiniteQuery(() => ({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  refetchOnMount: ({ state }) => {
+    expectTypeOf(state.data).toEqualTypeOf<
+      InfiniteData<TodoPage, number> | undefined
+    >()
+
+    // A long list costs a request per page to refetch.
+    return (state.data?.pages.length ?? 0) < 5
+  },
+}))

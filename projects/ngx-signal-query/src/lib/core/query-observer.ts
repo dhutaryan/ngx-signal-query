@@ -498,25 +498,76 @@ export function createQueryObserver<
   // the fetch and polling effects.
   const enabled = computed(() => defaultedOptions().enabled !== false)
 
-  // Fetch effect: fetches when the observed query switches (key change) or
-  // when it becomes enabled, not on every re-evaluation of the options.
-  // defaultQueryOptions() builds a fresh object each time, so tracking it
-  // whole would refetch stale data whenever any signal read in optionsFn
-  // changes, even one unrelated to the key. queryFn, staleTime and the retry
-  // policy only parameterise the fetch and are read untracked (TanStack's
-  // shouldFetchOptionally). Invalidation isn't a trigger: invalidateQueries()
+  // Whether a component that starts showing q fetches it (TanStack's
+  // shouldFetchOnMount): a query with data goes by refetchOnMount, one that
+  // failed with no data by retryOnMount, and any other query, such as a new
+  // one, loads. A function gets q's state, like refetchInterval's does.
+  const fetchesOnStart = (
+    q: Query<TData, TError, TQueryFnData>,
+    {
+      staleTime,
+      refetchOnMount,
+      retryOnMount,
+    }: DefaultedQueryOptions<TData, TError, TQueryFnData>,
+  ): boolean => {
+    const state = q.state()
+
+    if (state.data !== undefined) {
+      const refetch =
+        typeof refetchOnMount === 'function'
+          ? refetchOnMount({ state })
+          : refetchOnMount
+
+      return (
+        refetch === 'always' || (refetch !== false && q.shouldFetch(staleTime))
+      )
+    }
+
+    if (state.status !== 'error') return true
+
+    const retry =
+      typeof retryOnMount === 'function'
+        ? retryOnMount({ state })
+        : retryOnMount
+
+    return retry !== false
+  }
+
+  // Whether the fetch effect below has seen a query yet. The first run that
+  // does is the start, enabled or not: once enabled turns true, shouldFetch
+  // decides, as on a key switch.
+  let started = false
+
+  // Fetch effect: fetches when the component starts showing the query, when
+  // the observed query switches (key change) or when it becomes enabled, not
+  // on every re-evaluation of the options. defaultQueryOptions() builds a
+  // fresh object each time, so tracking it whole would refetch stale data
+  // whenever any signal read in optionsFn changes, even one unrelated to the
+  // key. queryFn, staleTime and the retry policy only parameterise the fetch
+  // and are read untracked (TanStack's shouldFetchOptionally). The start goes
+  // by refetchOnMount and retryOnMount (see fetchesOnStart), every later run
+  // by shouldFetch alone. Invalidation isn't a trigger: invalidateQueries()
   // refetches each active query once itself. A query it skipped (unobserved,
-  // or its observers disabled) stays invalidated, so it fetches here once
-  // observed or enabled: shouldFetch sees isInvalidated. A fetch from before
-  // the invalidation that still runs is joined, not replaced; isInvalidated
-  // outlives it, so the next trigger refetches.
+  // or its observers disabled) stays invalidated, so the next run here
+  // fetches it (shouldFetch sees isInvalidated), unless that run is the start
+  // and fetchesOnStart says no. A fetch from before the invalidation that
+  // still runs is joined, not replaced; isInvalidated outlives it, so the
+  // next trigger refetches.
   track(() => {
     query()
+
+    const starting = !started
+
+    started = true
 
     if (!enabled()) return
 
     asObserver(({ q, options, args, by }) => {
-      if (q.shouldFetch(options.staleTime)) q.fetch(args, { by })
+      const fetches = starting
+        ? fetchesOnStart(q, options)
+        : q.shouldFetch(options.staleTime)
+
+      if (fetches) q.fetch(args, { by })
     })
   })
 

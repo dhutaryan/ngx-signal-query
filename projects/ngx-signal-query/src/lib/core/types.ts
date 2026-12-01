@@ -372,6 +372,28 @@ export type RefetchIntervalValue<TData, TError> =
     }) => number | false | undefined)
 
 /**
+ * Whether a query refetches when a component starts showing it (see
+ * `refetchOnMount`): `true` refetches stale data (see `staleTime`), `'always'`
+ * fresh data too, `false` never. A function gets the query's state and gives
+ * one of these.
+ */
+export type RefetchOnValue<TData, TError> =
+  | boolean
+  | 'always'
+  | ((query: {
+      state: Readonly<QueryState<TData, TError>>
+    }) => boolean | 'always')
+
+/**
+ * Whether a query that failed with no data is fetched again when a component
+ * starts showing it: `true` or `false`, or a function that gets the query's
+ * state and gives one of these.
+ */
+export type RetryOnMountValue<TData, TError> =
+  | boolean
+  | ((query: { state: Readonly<QueryState<TData, TError>> }) => boolean)
+
+/**
  * Retry policy: `true`/`false` to enable/disable, a max retry count, or a
  * predicate `(failureCount, error) => boolean`.
  */
@@ -521,6 +543,25 @@ export type QueryOptions<
    */
   refetchOnReconnect?: boolean | 'always'
   /**
+   * Whether a component that starts showing the query refetches the data it
+   * holds: `true` refetches stale data (see `staleTime`), `'always'` fresh
+   * data too, `false` never. Default `true`. It doesn't decide for a query
+   * with no data: that one loads, unless its fetch failed (see
+   * `retryOnMount`). Only the start counts: after a key switch, or once
+   * `enabled` turns `true`, stale data is refetched whatever this says. A
+   * function is asked when the component starts. See {@link RefetchOnValue}.
+   */
+  refetchOnMount?: RefetchOnValue<TData, TError>
+  /**
+   * Whether a component that starts showing the query fetches it again if it
+   * failed with no data: `true` does, and shows the loading state, or
+   * `placeholderData`, meanwhile; `false` leaves the error up until something
+   * else fetches the query, such as `refetch()`, an invalidation or the user
+   * coming back to the tab. Default `true`. A query with data goes by
+   * `refetchOnMount` instead. See {@link RetryOnMountValue}.
+   */
+  retryOnMount?: RetryOnMountValue<TData, TError>
+  /**
    * Seed data to render immediately (treated as already-resolved). It seeds a
    * query that has no data yet: a new one, or one whose fetch failed before it
    * had any. A function runs only then; returning `undefined` seeds nothing,
@@ -608,6 +649,8 @@ export type DefaultedQueryOptions<
   structuralSharing: StructuralSharingValue<TData>
   refetchOnWindowFocus: boolean | 'always'
   refetchOnReconnect: boolean | 'always'
+  refetchOnMount: RefetchOnValue<TData, TError>
+  retryOnMount: RetryOnMountValue<TData, TError>
   refetchIntervalInBackground: boolean
 }
 
@@ -717,9 +760,10 @@ export type QueryResult<TData, TError = Error> = {
    * refetch doesn't turn it back to `false`. A key change does, until a fetch
    * of the new key lands, and so does the key coming back after
    * `removeQueries()` or `clear()` dropped it, whatever brings it back. A
-   * component whose cached data is still fresh for its `staleTime` fetches
-   * nothing as it starts, so this stays `false` until something else fetches
-   * the query.
+   * component that starts showing cached data fetches it as its
+   * `refetchOnMount` says: by default only if it's stale for its `staleTime`,
+   * always with `'always'`, never with `false`. When it fetches nothing, this
+   * stays `false` until something else fetches the query.
    */
   isFetchedAfterMount: Signal<boolean>
   /**
@@ -930,6 +974,16 @@ export interface DefaultQueryOptions {
   refetchOnWindowFocus?: boolean | 'always'
   /** Whether queries refetch when the network comes back. Defaults to `true`. */
   refetchOnReconnect?: boolean | 'always'
+  /**
+   * Whether queries refetch the data they hold when a component starts
+   * showing them. Defaults to `true`.
+   */
+  refetchOnMount?: RefetchOnValue<unknown, unknown>
+  /**
+   * Whether queries that failed with no data are fetched again when a
+   * component starts showing them. Defaults to `true`.
+   */
+  retryOnMount?: RetryOnMountValue<unknown, unknown>
   /** Whether queries keep polling while the page is hidden. Defaults to `false`. */
   refetchIntervalInBackground?: boolean
 }

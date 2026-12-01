@@ -567,6 +567,37 @@ describe('injectQueries', () => {
       expect(results()[0].data()).toBe(1)
     })
 
+    it('goes by refetchOnMount and retryOnMount for a key that appears, like a component that starts showing it', () => {
+      client.setQueryData(['todo', 2], 'cached')
+      client
+        .query({
+          queryKey: ['todo', 3],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+
+      const ids = signal([1])
+      const queryFn = jasmine
+        .createSpy('queryFn')
+        .and.callFake((id: number) => of(`todo-${id}`))
+      const { fixture, results } = mount(() => ({
+        queries: ids().map((id) => ({
+          queryKey: ['todo', id],
+          queryFn: () => queryFn(id),
+          refetchOnMount: false,
+          retryOnMount: false,
+        })),
+      }))
+
+      ids.set([1, 2, 3])
+      fixture.detectChanges()
+
+      // Todo 1 was new, so only it was fetched.
+      expect(queryFn.calls.allArgs()).toEqual([[1]])
+      expect(results()[1].data()).toBe('cached')
+      expect(results()[2].isLoadingError()).toBe(true)
+    })
+
     it('pairs duplicate keys one-to-one', () => {
       const count = signal(2)
       const queryFn = jasmine.createSpy('queryFn').and.returnValue(of('dup'))

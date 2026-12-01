@@ -35,9 +35,27 @@ queryOptions({
 
 The default is **`0`** — data is stale the instant it arrives. That's why, out of the box, a query refetches every time a new component mounts it, or the user comes back to the tab: it's never considered fresh. Turn that off by raising `staleTime`.
 
-At the other end, **`Infinity`** means never stale: mounting, switching keys, refocusing the tab and reconnecting never refetch it. It refetches only when asked to: by `invalidateQueries()`, `refetch()`, `refetchQueries()`, polling, or `refetchOnWindowFocus` / `refetchOnReconnect` set to `'always'`.
+At the other end, **`Infinity`** means never stale: mounting, switching keys, refocusing the tab and reconnecting never refetch it. It refetches only when asked to: by `invalidateQueries()`, `refetch()`, `refetchQueries()`, polling, or `refetchOnMount`, `refetchOnWindowFocus` or `refetchOnReconnect` set to `'always'`.
 
 Stale data isn't thrown away. A stale query still shows its cached data immediately and refetches in the background — you never stare at a blank screen waiting for a refresh.
+
+## When a component starts showing a query
+
+A component that starts showing a query refetches its data if it's stale, as in steps 2 and 4 above. Two options change that for the start alone; a key switch and `enabled` turning `true` still refetch stale data.
+
+`refetchOnMount` decides for a query with data: `true`, the default, refetches stale data, `'always'` fresh data too, and `false` shows the data as it is, even data that `initialData` seeded or `invalidateQueries()` marked stale. Unlike a `staleTime`, it leaves refetching on focus and reconnect as it is. The usual case for `false` is a route whose resolver has just fetched the data:
+
+```ts
+// The route's resolver has awaited client.query(this.#queries.detail(id))
+protected readonly todo = injectQuery(() => ({
+  ...this.#queries.detail(this.id()),
+  refetchOnMount: false,
+}))
+```
+
+`retryOnMount` decides for a query that failed with no data: `true`, the default, tries again, and `false` leaves the error up until something else fetches the query, such as `refetch()`, an invalidation or the user coming back to the tab. A query with no data that hasn't failed loads whatever the two say.
+
+Both also take a function of the query's state, asked when the component starts, and both can be set in [Default Options](/query-client/default-options).
 
 ## `gcTime` — retention
 
