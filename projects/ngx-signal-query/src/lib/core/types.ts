@@ -221,14 +221,14 @@ export interface QueryState<TData, TError = Error> {
   data: TData | undefined
   /**
    * When the data was last updated, as a timestamp in ms: when the last
-   * response landed or `setQueryData` wrote it; for `initialData`, its
-   * `initialDataUpdatedAt`, or when it was seeded. `0` while there is no
-   * data.
+   * response landed or `setQueryData` or `setQueriesData` wrote it; for
+   * `initialData`, its `initialDataUpdatedAt`, or when it was seeded. `0`
+   * while there is no data.
    */
   dataUpdatedAt: number
   /**
    * How many times data has landed in the query: a fetch's response or a
-   * `setQueryData` write. `initialData` doesn't count.
+   * `setQueryData` or `setQueriesData` write. `initialData` doesn't count.
    */
   dataUpdateCount: number
   /** Current {@link QueryStatus}. */
@@ -236,8 +236,8 @@ export interface QueryState<TData, TError = Error> {
   /**
    * The error the last fetch failed with, or `null`. A query with no data
    * clears it when it fetches again; one with data keeps it until the next
-   * response, or a `setQueryData` write, which leaves `fetchFailureCount`
-   * and `fetchFailureReason` as they are.
+   * response, or a `setQueryData` or `setQueriesData` write, which leaves
+   * `fetchFailureCount` and `fetchFailureReason` as they are.
    */
   error: TError | null
   /**
@@ -281,8 +281,9 @@ export interface QueryState<TData, TError = Error> {
    * Whether the query is marked stale: by `invalidateQueries`, or by a fetch
    * that failed, until the query is back in `'success'`. An invalidation's
    * mark is cleared by a fetch that gets all of the query's data again after
-   * it, or by a `setQueryData` write; a page that an infinite query adds to
-   * pages read before the invalidation doesn't clear it.
+   * it, or by a `setQueryData` or `setQueriesData` write; a page that an
+   * infinite query adds to pages read before the invalidation doesn't clear
+   * it.
    */
   isInvalidated: boolean
   /**
@@ -663,11 +664,12 @@ export type QueryResult<TData, TError = Error> = {
   data: Signal<TData | undefined>
   /**
    * When the data was last updated, as a timestamp in ms: when the last
-   * response landed or `setQueryData` wrote it; for `initialData`, its
-   * `initialDataUpdatedAt`, or when it was seeded; for data a server render
-   * brought over (see {@link withHydration}), as it was on the server. A
-   * refetch that brings the same data moves it too; one that fails or is
-   * cancelled doesn't. `0` while there is no data, placeholder data included.
+   * response landed or `setQueryData` or `setQueriesData` wrote it; for
+   * `initialData`, its `initialDataUpdatedAt`, or when it was seeded; for data
+   * a server render brought over (see {@link withHydration}), as it was on
+   * the server. A refetch that brings the same data moves it too; one that
+   * fails or is cancelled doesn't. `0` while there is no data, placeholder
+   * data included.
    */
   dataUpdatedAt: Signal<number>
   /** Current {@link QueryStatus}. */
@@ -744,21 +746,21 @@ export type QueryResult<TData, TError = Error> = {
   isEnabled: Signal<boolean>
   /**
    * Whether a fetch of the query has landed, with data or with an error, or
-   * `setQueryData` has written to it. Neither `initialData` nor
-   * `placeholderData` counts. Data that a server render brought over (see
+   * `setQueryData` or `setQueriesData` has written to it. Neither `initialData`
+   * nor `placeholderData` counts. Data that a server render brought over (see
    * {@link withHydration}) counts if the server fetched the query, and not if
    * the query only held `initialData` there.
    */
   isFetched: Signal<boolean>
   /**
    * Whether a fetch of the query has landed, with data or with an error, or
-   * `setQueryData` has written to it, since the component started showing the
-   * query, whoever made the fetch. A response that comes back at once, such as
-   * `of()`'s, counts for the component that asked for it, not for one that
-   * starts showing the query after it landed. A page that shows cached data or
-   * `initialData` can wait for a fetch of its own with it. A background
-   * refetch doesn't turn it back to `false`. A key change does, until a fetch
-   * of the new key lands, and so does the key coming back after
+   * `setQueryData` or `setQueriesData` has written to it, since the component
+   * started showing the query, whoever made the fetch. A response that comes
+   * back at once, such as `of()`'s, counts for the component that asked for it,
+   * not for one that starts showing the query after it landed. A page that
+   * shows cached data or `initialData` can wait for a fetch of its own with it.
+   * A background refetch doesn't turn it back to `false`. A key change does,
+   * until a fetch of the new key lands, and so does the key coming back after
    * `removeQueries()` or `clear()` dropped it, whatever brings it back. A
    * component that starts showing cached data fetches it as its
    * `refetchOnMount` says: by default only if it's stale for its `staleTime`,

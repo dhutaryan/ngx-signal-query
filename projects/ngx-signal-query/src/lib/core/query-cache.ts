@@ -77,11 +77,13 @@ export class QueryCache extends Cache<Query<unknown, unknown>> {
     return this.get<TData, TError, TQueryFnData>(key)
   }
 
-  findAll(filters: QueryFilters = {}): Array<Query<unknown, unknown>> {
+  findAll<TData = unknown>(
+    filters: QueryFilters = {},
+  ): Array<Query<TData, unknown>> {
     const { queryKey, exact } = filters
 
     // Reads the reactive `entries()` so findAll() works inside computed().
-    const all = this.entries()
+    const all = this.entries() as Array<Query<TData, unknown>>
 
     if (!queryKey) return all
 

@@ -166,6 +166,44 @@ onError: (_error, _updated, context) => {
 },
 ```
 
+### Every list a todo is in
+
+With a list cached per filter, a todo sits in every list that holds it. `getQueriesData` snapshots them all, whatever their filters, and `setQueriesData` updates them:
+
+```ts
+protected readonly deleteTodo = injectMutation(() => ({
+  mutationFn: (id: number) => this.#http.delete(`/api/todos/${id}`),
+
+  onMutate: (id) => {
+    this.#client.cancelQueries({ queryKey: ['todos', 'list'] })
+
+    const previous = this.#client.getQueriesData<Todo[]>({
+      queryKey: ['todos', 'list'],
+    })
+
+    this.#client.setQueriesData<Todo[]>(
+      { queryKey: ['todos', 'list'] },
+      (todos) => todos?.filter((todo) => todo.id !== id),
+    )
+
+    return { previous }
+  },
+
+  onError: (_error, _id, context) => {
+    // The keys carry the type: no generic here.
+    context?.previous.forEach(([key, todos]) =>
+      this.#client.setQueryData(key, todos),
+    )
+  },
+
+  onSettled: () => {
+    this.#client.invalidateQueries({ queryKey: ['todos'] })
+  },
+}))
+```
+
+A list with no data yet is left alone both ways: `todos?.filter(…)` gives `undefined` for it, and so does its snapshot.
+
 ## Which to use
 
 |             | `variables`                    | cache                      |

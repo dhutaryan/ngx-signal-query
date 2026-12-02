@@ -32,6 +32,7 @@ With that one client, it's the same instance everywhere, so a write in one place
 | `getQueryData(key)` | Read a cached value synchronously. See [Manual Cache Updates](/query-client/manual-cache-updates). |
 | `getQueryState(key)` | Read a query's state synchronously: its status, data, error and when its data was last updated. See [Manual Cache Updates](/query-client/manual-cache-updates#more-than-the-data-getquerystate). |
 | `setQueryData(key, updater)` | Write to the cache by hand. See [Manual Cache Updates](/query-client/manual-cache-updates). |
+| `getQueriesData(filters)` / `setQueriesData(filters, updater)` | Read or write every cached query that the filters match. See [Manual Cache Updates](/query-client/manual-cache-updates#many-queries-at-once-setqueriesdata-and-getqueriesdata). |
 | `cancelQueries(filters?)` | Cancel in-flight fetches. See [Cancellation & Removal](/query-client/cancellation-and-removal). |
 | `removeQueries(filters?)` | Drop queries from the cache entirely. See [Cancellation & Removal](/query-client/cancellation-and-removal). |
 | `clear()` | Empty the cache, mutations included, e.g. on logout. See [Cancellation & Removal](/query-client/cancellation-and-removal#clear--empty-the-cache). |
