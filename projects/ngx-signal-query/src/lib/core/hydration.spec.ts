@@ -39,6 +39,15 @@ interface Todo {
   title: string
 }
 
+// A class instance in a key is hashed the way JSON writes it, fields in the
+// order they're declared. The page brings it back as a plain object, whose
+// fields a hash sorts: with sort declared before page, the browser hashes the
+// key another way than the server did.
+class Filter {
+  readonly sort = 'title'
+  readonly page = 1
+}
+
 // The page both sides render: a todo picked by an input, as a routed
 // component gets it, shown once its data is in.
 function showTodo({
@@ -484,13 +493,6 @@ describe('withHydration()', () => {
   }))
 
   it('finds the data under a key with a class instance in it', fakeAsync(() => {
-    // Hashed as JSON writes it, fields in the order they're declared. The
-    // page brings it back as a plain object, whose fields a hash sorts.
-    class Filter {
-      readonly sort = 'title'
-      readonly page = 1
-    }
-
     const page = renderOnServer(() =>
       TestBed.inject(QueryClient).fetchQuery(['todos', new Filter()], () =>
         Promise.resolve(['a']),
@@ -510,6 +512,42 @@ describe('withHydration()', () => {
 
     expect(todos.data()).toEqual(['a'])
     expect(queryFn).not.toHaveBeenCalled()
+  }))
+
+  it('writes with setQueriesData into the query under a key with a class instance in it', fakeAsync(() => {
+    // The query keeps the server's hash (see Filter). Written by the hash of
+    // its key, the data would land in a second entry.
+    const page = renderOnServer(() =>
+      TestBed.inject(QueryClient).fetchQuery(['todos', new Filter()], () =>
+        Promise.resolve(['a']),
+      ),
+    )
+
+    inTheBrowser(page, [provideQueryClient(withHydration())])
+
+    const client = TestBed.inject(QueryClient)
+    const { created: todos } = mountHost(() =>
+      injectQuery(() => ({
+        queryKey: ['todos', new Filter()],
+        queryFn: () => Promise.resolve(['b']),
+        staleTime: 60_000,
+      })),
+    )
+
+    client.setQueriesData<string[]>(
+      { queryKey: ['todos'] },
+      (list) => list && [...list, 'c'],
+    )
+
+    expect(todos.data()).toEqual(['a', 'c'])
+    // One entry, and getQueriesData reads its data from the query itself,
+    // not by its key.
+    expect(client.getQueriesData({ queryKey: ['todos'] })).toEqual([
+      [
+        ['todos', { sort: 'title', page: 1 }],
+        ['a', 'c'],
+      ],
+    ])
   }))
 
   it('removes data no component shows gcTime after the browser took it over', fakeAsync(() => {

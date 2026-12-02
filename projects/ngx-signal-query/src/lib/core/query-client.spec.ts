@@ -638,6 +638,212 @@ describe('QueryClient', () => {
     }))
   })
 
+  describe('getQueriesData', () => {
+    it('reads each query the filters match, with undefined for one that holds no data yet', () => {
+      client.setQueryData(['todos', 'list'], ['a', 'b'])
+      client.setQueryData(['todos', 'list', 'done'], ['a'])
+      client.setQueryData(['todos', 'detail', 'a'], 'a')
+      // The open todos are loading for the first time.
+      client
+        .query({
+          queryKey: ['todos', 'list', 'open'],
+          queryFn: () => new Subject<string[]>(),
+        })
+        .catch(() => {})
+
+      expect(client.getQueriesData({ queryKey: ['todos', 'list'] })).toEqual(
+        jasmine.arrayWithExactContents([
+          [
+            ['todos', 'list'],
+            ['a', 'b'],
+          ],
+          [['todos', 'list', 'done'], ['a']],
+          [['todos', 'list', 'open'], undefined],
+        ]),
+      )
+      expect(
+        client.getQueriesData({ queryKey: ['todos', 'list'], exact: true }),
+      ).toEqual([
+        [
+          ['todos', 'list'],
+          ['a', 'b'],
+        ],
+      ])
+      expect(client.getQueriesData({ queryKey: ['users'] })).toEqual([])
+      expect(client.getQueriesData({}).length).toBe(4)
+    })
+  })
+
+  describe('setQueriesData', () => {
+    it('writes each query the filters match, and creates none', () => {
+      client.setQueryData(['todos', 'list'], ['a', 'b'])
+      client.setQueryData(['todos', 'list', 'done'], ['a', 'c'])
+      client.setQueryData(['todos', 'detail', 'a'], 'a')
+
+      const withoutA = (todos?: string[]) =>
+        todos?.filter((todo) => todo !== 'a')
+
+      client.setQueriesData(
+        { queryKey: ['todos', 'list'], exact: true },
+        withoutA,
+      )
+
+      expect(client.getQueryData(['todos', 'list'])).toEqual(['b'])
+      expect(client.getQueryData(['todos', 'list', 'done'])).toEqual(['a', 'c'])
+
+      client.setQueriesData({ queryKey: ['todos', 'list'] }, withoutA)
+      // Nothing matches: no entry under the filters' key either.
+      client.setQueriesData({ queryKey: ['users'] }, ['Ann'])
+
+      expect(client.getQueryData(['todos', 'list', 'done'])).toEqual(['c'])
+      expect(client.getQueryData(['todos', 'detail', 'a'])).toBe('a')
+      expect(client.getQueryState(['users'])).toBeUndefined()
+    })
+
+    it('runs the updater on each match with its data and writes nothing where it gives undefined, but a value goes into every match', () => {
+      client.setQueryData(['todos', 'list', 'done'], ['a'])
+      client
+        .query({
+          queryKey: ['todos', 'list', 'open'],
+          queryFn: () => new Subject<string[]>(),
+        })
+        .catch(() => {})
+
+      const updater = jasmine
+        .createSpy<(todos?: string[]) => string[] | undefined>('updater')
+        .and.callFake((todos) => todos && [...todos, 'b'])
+
+      client.setQueriesData({ queryKey: ['todos', 'list'] }, updater)
+
+      expect(updater.calls.allArgs()).toEqual(
+        jasmine.arrayWithExactContents([[['a']], [undefined]]),
+      )
+      expect(client.getQueryData(['todos', 'list', 'done'])).toEqual(['a', 'b'])
+      // The open todos are left to their first load.
+      expect(client.getQueryState(['todos', 'list', 'open'])).toEqual(
+        jasmine.objectContaining({
+          status: 'pending',
+          fetchStatus: 'fetching',
+        }),
+      )
+
+      client.setQueriesData({ queryKey: ['todos', 'list'] }, ['z'])
+
+      expect(client.getQueryData(['todos', 'list', 'open'])).toEqual(['z'])
+    })
+
+    it('merges each write as its query asks, the way setQueryData does', () => {
+      const done = ['a']
+      const open = ['b']
+
+      client.setQueryData(['todos', 'list', 'done'], done)
+      client.setQueryData(['todos', 'list', 'open'], open)
+
+      // A component shows the open todos and asks for no structural sharing.
+      @Component({ template: '' })
+      class OpenTodos {
+        readonly todos = injectQuery(() => ({
+          queryKey: ['todos', 'list', 'open'],
+          queryFn: () => of(open),
+          structuralSharing: false,
+          staleTime: Infinity,
+        }))
+      }
+
+      TestBed.createComponent(OpenTodos).detectChanges()
+      client.setQueriesData<string[]>(
+        { queryKey: ['todos', 'list'] },
+        (todos) => todos && [...todos],
+      )
+
+      // An equal copy keeps the reference that the list held, unless its
+      // query asks otherwise.
+      expect(client.getQueryData(['todos', 'list', 'done'])).toBe(done)
+      expect(client.getQueryData(['todos', 'list', 'open'])).not.toBe(open)
+      expect(client.getQueryData(['todos', 'list', 'open'])).toEqual(open)
+    })
+
+    it('gives a pair for each match: the data the cache holds after the write, undefined where it wrote nothing', () => {
+      const done = ['a']
+
+      client.setQueryData(['todos', 'list', 'done'], done)
+      // A list that the updater leaves as it is.
+      client.setQueryData(['todos', 'list', 'all'], ['b'])
+      client
+        .query({
+          queryKey: ['todos', 'list', 'open'],
+          queryFn: () => new Subject<string[]>(),
+        })
+        .catch(() => {})
+
+      const pairs = client.setQueriesData<string[]>(
+        { queryKey: ['todos', 'list'] },
+        (todos) => (todos?.includes('a') ? [...todos] : undefined),
+      )
+
+      expect(pairs).toEqual(
+        jasmine.arrayWithExactContents([
+          [['todos', 'list', 'done'], ['a']],
+          [['todos', 'list', 'all'], undefined],
+          [['todos', 'list', 'open'], undefined],
+        ]),
+      )
+      // The equal copy merged into what the list held.
+      expect(pairs.find(([key]) => key[2] === 'done')?.[1]).toBe(done)
+    })
+
+    it('counts each write as a fetch that landed and clears a stale mark, even with the data the query holds', () => {
+      const { created: todos } = mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos', 'list', 'done'],
+          queryFn: () => new Subject<string[]>(),
+          initialData: ['a'],
+          staleTime: Infinity,
+        })),
+      )
+
+      void client.invalidateQueries({
+        queryKey: ['todos'],
+        refetchType: 'none',
+      })
+
+      expect(todos.isFetched()).toBe(false)
+      expect(
+        client.getQueryState(['todos', 'list', 'done'])?.isInvalidated,
+      ).toBe(true)
+
+      client.setQueriesData<string[]>(
+        { queryKey: ['todos', 'list'] },
+        (list) => list,
+      )
+
+      expect(todos.isFetched()).toBe(true)
+      expect(
+        client.getQueryState(['todos', 'list', 'done'])?.isInvalidated,
+      ).toBe(false)
+    })
+
+    it('updates a component that shows a match', () => {
+      @Component({ template: '' })
+      class DoneTodos {
+        readonly todos = injectQuery(() => ({
+          queryKey: ['todos', 'list', 'done'],
+          queryFn: () => of(['a']),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(DoneTodos)
+
+      fixture.detectChanges()
+      client.setQueriesData<string[]>(
+        { queryKey: ['todos', 'list'] },
+        (todos) => todos && [...todos, 'b'],
+      )
+
+      expect(fixture.componentInstance.todos.data()).toEqual(['a', 'b'])
+    })
+  })
+
   // query() takes a query's options as they are, such as a queryOptions()
   // definition: what fetching the query needs comes from them, and what only
   // a component does with a query doesn't apply.
@@ -2749,6 +2955,43 @@ describe('QueryClient', () => {
 
       // One run, and the state it read stays as it read it.
       expect(seen).toEqual([jasmine.objectContaining({ data: ['a'] })])
+    })
+
+    it("getQueriesData doesn't re-run the effect as the data changes or queries enter the cache", () => {
+      const seen: unknown[] = []
+
+      client.setQueryData(['todos', 'list', 'done'], ['a'])
+
+      const { fixture } = inEffect(() =>
+        seen.push(client.getQueriesData({ queryKey: ['todos'] })),
+      )
+
+      client.setQueryData(['todos', 'list', 'done'], ['a', 'b'])
+      client.setQueryData(['todos', 'list', 'open'], ['c'])
+      fixture.detectChanges()
+
+      expect(seen).toEqual([[[['todos', 'list', 'done'], ['a']]]])
+    })
+
+    it("setQueriesData runs the updater once for each match, and doesn't make the effect depend on what it reads or writes", () => {
+      const step = signal(1)
+
+      client.setQueryData(['count', 'a'], 0)
+      client.setQueryData(['count', 'b'], 10)
+
+      const { fixture, runs } = inEffect(() =>
+        client.setQueriesData<number>({ queryKey: ['count'] }, (count) =>
+          count === undefined ? undefined : count + step(),
+        ),
+      )
+
+      step.set(2)
+      client.setQueryData(['count', 'c'], 100)
+      fixture.detectChanges()
+
+      expect(runs()).toBe(1)
+      expect(client.getQueryData(['count', 'a'])).toBe(1)
+      expect(client.getQueryData(['count', 'b'])).toBe(11)
     })
 
     it("invalidateQueries doesn't re-run the effect when another query enters the cache", () => {

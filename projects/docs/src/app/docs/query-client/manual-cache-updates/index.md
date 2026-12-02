@@ -44,6 +44,21 @@ A few things worth knowing:
 - **A write counts as a fetch that landed**: `isFetched()` turns `true`, and so does `isFetchedAfterMount()` in a component that already shows the key, unless `removeQueries()` or `clear()` dropped the key first: the component starts over with the write, as on a key change. A page that waits for a fetch of its own, such as a form that edits the record, takes a write that comes first as that fetch; see [Waiting for fresh data](/queries/overview#waiting-for-fresh-data).
 - **A key no component shows is kept for `gcTime`** after the last write, 5 minutes by default, then removed like any other unused query. Each write starts the clock over.
 
+## Many queries at once: `setQueriesData` and `getQueriesData`
+
+With a list cached per filter, such as `['todos', 'list', { done: true }]`, one todo sits in several lists. `setQueriesData` writes into every cached query that the [filters](/query-client/filters) match, running the updater on each one's data:
+
+```ts
+// The saved todo replaces its row in every list that holds it
+this.#client.setQueriesData<Todo[]>({ queryKey: ['todos', 'list'] }, (todos) =>
+  todos?.map((todo) => (todo.id === saved.id ? saved : todo)),
+)
+```
+
+Each write works like a `setQueryData` write, `undefined` included: a list with no data yet gets `undefined`, and `todos?.map(…)` leaves it alone. Only queries already in the cache are written; none is created. It returns a `[key, data]` pair for each match, with the data that the cache now holds.
+
+`getQueriesData` reads the same pairs, as a snapshot. The data type is the generic, taken on trust for every match, so pick filters that match one kind of data: `['todos']` would match the details too. Each key in the pairs carries the type, so `setQueryData(key, todos)` with it needs no generic; [Optimistic Updates](/mutations/optimistic-updates#every-list-a-todo-is-in) rolls back every list that way.
+
 ## Updating from a mutation response
 
 Here's where manual writes earn their place. When a mutation's response already contains the updated record, you can **write it straight into the cache** in `onSuccess` instead of invalidating — skipping a refetch entirely:

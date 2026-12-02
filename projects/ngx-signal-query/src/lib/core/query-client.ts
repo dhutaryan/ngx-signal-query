@@ -455,6 +455,43 @@ export class QueryClient {
   }
 
   /**
+   * Reads the cached data of every query that the filters match, as a
+   * `[key, data]` pair for each; `data` is `undefined` for a query that holds
+   * none yet. A snapshot, like {@link QueryClient.getQueryData}: it doesn't
+   * update a template, a `computed` or an effect when the data changes.
+   *
+   * The data type is the generic, taken on trust for every match, so pick
+   * filters that match one kind of data: `['todos']` matches a todo's details
+   * along with the lists. Each key in the pairs carries the type (see
+   * {@link DataTag}): `setQueryData(key, data)` takes it from the key, with
+   * no generic to write.
+   *
+   * @typeParam TData - Type of the cached data of every match.
+   * @param filters - Which queries to read; `{}` reads all of them.
+   * @returns A `[key, data]` pair for each match.
+   *
+   * @example
+   * ```ts
+   * // In onMutate: every cached list, whatever its filters
+   * const previous = this.#client.getQueriesData<Todo[]>({
+   *   queryKey: ['todos', 'list'],
+   * })
+   *
+   * // In onError: each list back as it was (undefined writes nothing)
+   * previous.forEach(([key, todos]) => this.#client.setQueryData(key, todos))
+   * ```
+   */
+  getQueriesData<TData>(
+    filters: QueryFilters,
+  ): Array<[DataTag<QueryKey, TData>, TData | undefined]> {
+    return untracked(() =>
+      this.#cache
+        .findAll<TData>(filters)
+        .map((query) => [query.key, query.state().data]),
+    )
+  }
+
+  /**
    * Writes data into the cache for a query key, creating the entry if needed.
    * The `updater` may be a value or a function of the previous data, which is
    * `undefined` while the key holds none. Useful for optimistic updates.
@@ -522,15 +559,59 @@ export class QueryClient {
 
       if (data === undefined) return
 
-      const query = this.#cache.getOrCreate<TData>(key, this.#gcTime())
-
-      // It has no options of its own: it merges the way the query's data was
-      // fetched, or by the default before any fetch.
-      query.setData(data, {
-        structuralSharing:
-          query.structuralSharing() ?? this.#defaultStructuralSharing<TData>(),
-      })
+      this.#write(this.#cache.getOrCreate<TData>(key, this.#gcTime()), data)
     })
+  }
+
+  /**
+   * Writes data into every cached query that the filters match, the way
+   * {@link QueryClient.setQueryData} writes into one key. The `updater` may
+   * be a value or a function, which gets each match's data: `undefined` for
+   * one that holds none yet.
+   *
+   * `undefined`, as the value or returned from the function, writes nothing
+   * into that query, so `(todos) => todos?.filter(…)` updates only the
+   * matches that hold data. Only queries already in the cache are written:
+   * none is created, not even under the filters' own key.
+   *
+   * Like for {@link QueryClient.getQueriesData}, the data type is taken on
+   * trust: the generic, or the type of the updater's parameter.
+   *
+   * @typeParam TData - Type of the cached data of every match: the generic,
+   *   or the type of the updater's parameter.
+   * @param filters - Which queries to write; `{}` writes all of them.
+   * @param updater - The new data, or a function `(prev) => next` run for
+   *   each match; `undefined` writes nothing.
+   * @returns A `[key, data]` pair for each match: the data that the cache
+   *   holds after the write, or `undefined` where nothing was written.
+   *
+   * @example
+   * ```ts
+   * // A deleted todo leaves every cached list that holds it
+   * this.#client.setQueriesData<Todo[]>(
+   *   { queryKey: ['todos', 'list'] },
+   *   (todos) => todos?.filter((todo) => todo.id !== id),
+   * )
+   * ```
+   */
+  setQueriesData<TData>(
+    filters: QueryFilters,
+    // Typed like setQueryData's updater (see there).
+    updater: Updater<TData | undefined, NoInfer<TData> | undefined>,
+  ): Array<[DataTag<QueryKey, TData>, TData | undefined]> {
+    // Into each matched query, not by its key through setQueryData(): a query
+    // that the server handed over keeps the server's hash, and its key may
+    // hash another way once JSON has brought it back (see
+    // QueryCache.getOrCreate).
+    return untracked(() =>
+      this.#cache.findAll<TData>(filters).map((query) => {
+        const data = functionalUpdate(updater, query.state().data)
+
+        if (data === undefined) return [query.key, undefined]
+
+        return [query.key, this.#write(query, data)]
+      }),
+    )
   }
 
   /**
@@ -773,6 +854,26 @@ export class QueryClient {
         ? query.refetch(args, { by: 'client' })
         : query.fetch(args)
     })
+  }
+
+  /**
+   * Writes data into a query by hand, for setQueryData() and setQueriesData().
+   * A write has no options of its own: it merges the way
+   * Query#structuralSharing says, else by the default. Returns the data that
+   * the query holds after the merge.
+   *
+   * @internal
+   */
+  #write<TData, TError>(
+    query: Query<TData, TError>,
+    data: TData,
+  ): TData | undefined {
+    query.setData(data, {
+      structuralSharing:
+        query.structuralSharing() ?? this.#defaultStructuralSharing<TData>(),
+    })
+
+    return query.state().data
   }
 
   /**

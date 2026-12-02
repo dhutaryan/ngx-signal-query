@@ -6,6 +6,7 @@ import {
   keepPreviousData,
   mutationOptions,
   queryOptions,
+  type DataTag,
   type DefaultedQueryOptions,
   type FetchDirection,
   type FetchMeta,
@@ -552,3 +553,80 @@ expectTypeOf<FetchMeta>().toEqualTypeOf<{
   fetchMore?: { direction: FetchDirection }
 }>()
 expectTypeOf<FetchDirection>().toEqualTypeOf<'forward' | 'backward'>()
+
+// getQueriesData and setQueriesData
+
+// The data type is the generic, for every match, and each key in the pairs
+// carries it.
+expectTypeOf(
+  client.getQueriesData<Todo[]>({ queryKey: ['todos', 'list'] }),
+).toEqualTypeOf<Array<[DataTag<QueryKey, Todo[]>, Todo[] | undefined]>>()
+
+// Without one the data is unknown.
+expectTypeOf(client.getQueriesData({ queryKey: ['todos'] })).toEqualTypeOf<
+  Array<[DataTag<QueryKey, unknown>, unknown]>
+>()
+
+// The filters are required; {} matches every query.
+// @ts-expect-error -- no filters
+client.getQueriesData()
+
+// An updater gets each match's data with that type, undefined while a match
+// holds none, and the pairs have it too.
+expectTypeOf(
+  client.setQueriesData<Todo[]>({ queryKey: ['todos', 'list'] }, (todos) => {
+    expectTypeOf(todos).toEqualTypeOf<Todo[] | undefined>()
+
+    return todos?.filter((todo) => todo.id !== id)
+  }),
+).toEqualTypeOf<Array<[DataTag<QueryKey, Todo[]>, Todo[] | undefined]>>()
+
+// A value goes into every match. It doesn't give the type: without a generic
+// the data is unknown.
+client.setQueriesData<Todo[]>({ queryKey: ['todos', 'list'] }, [])
+expectTypeOf(
+  client.setQueriesData({ queryKey: ['todos', 'list'] }, [newTodo]),
+).toEqualTypeOf<Array<[DataTag<QueryKey, unknown>, unknown]>>()
+
+// Without a generic, the updater's parameter gives the type, the way it does
+// for setQueryData with a key written out.
+expectTypeOf(
+  client.setQueriesData(
+    { queryKey: ['todos', 'list'] },
+    (todos: Todo[] | undefined) => todos?.slice(1),
+  ),
+).toEqualTypeOf<Array<[DataTag<QueryKey, Todo[]>, Todo[] | undefined]>>()
+
+// A parameter typed without undefined is an error: a match that holds no
+// data yet passes undefined.
+client.setQueriesData(
+  { queryKey: ['todos', 'list'] },
+  // @ts-expect-error -- todos may be undefined
+  (todos: Todo[]) => todos.slice(1),
+)
+
+// With neither, the data is unknown.
+// @ts-expect-error -- todos is unknown
+client.setQueriesData({ queryKey: ['todos'] }, (todos) => todos?.slice(1))
+
+// Data of another type is an error, and so is null.
+// @ts-expect-error -- returns a number, not the list
+client.setQueriesData<Todo[]>({ queryKey: ['todos'] }, (todos) => todos?.length)
+// @ts-expect-error -- null isn't the data
+client.setQueriesData<Todo[]>({ queryKey: ['todos'] }, null)
+
+// A rollback puts each list back from what onMutate read: a key from the
+// pairs gives setQueryData the type, with no generic to write.
+mutationOptions({
+  mutationFn: (todoId: number) => http.delete(`/api/todos/${todoId}`),
+  onMutate: () => ({
+    previous: client.getQueriesData<Todo[]>({ queryKey: ['todos', 'list'] }),
+  }),
+  onError: (_error, _todoId, context) => {
+    context?.previous.forEach(([key, todos]) => {
+      client.setQueryData(key, todos)
+      // @ts-expect-error -- a todo isn't the list
+      client.setQueryData(key, saved)
+    })
+  },
+})

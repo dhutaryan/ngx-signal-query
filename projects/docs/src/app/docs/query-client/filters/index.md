@@ -35,12 +35,14 @@ Prefix matching is the same rule keys are hashed by, so property order inside an
 
 ### Where query filters are used
 
-| API                           | Effect on the matched queries   |
-| ----------------------------- | ------------------------------- |
-| `invalidateQueries(filters?)` | mark stale, refetch if observed |
-| `cancelQueries(filters?)`     | cancel in-flight fetches        |
-| `removeQueries(filters?)`     | drop from the cache             |
-| `injectIsFetching(filters?)`  | count how many are fetching     |
+| API                                | Effect on the matched queries   |
+| ---------------------------------- | ------------------------------- |
+| `invalidateQueries(filters?)`      | mark stale, refetch if observed |
+| `cancelQueries(filters?)`          | cancel in-flight fetches        |
+| `removeQueries(filters?)`          | drop from the cache             |
+| `getQueriesData(filters)`          | read their data                 |
+| `setQueriesData(filters, updater)` | write their data                |
+| `injectIsFetching(filters?)`       | count how many are fetching     |
 
 So the same `{ queryKey: ['todos'] }` can invalidate the todo family, or count just the todo requests in flight — one filter, many uses.
 
