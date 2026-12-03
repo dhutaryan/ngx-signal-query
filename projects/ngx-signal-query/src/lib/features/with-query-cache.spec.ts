@@ -570,6 +570,28 @@ describe('withQueryCache', () => {
       })
     }))
 
+    it('is that of the call whose fetch replaces the one in flight', fakeAsync(() => {
+      provide()
+
+      const second = new Subject<string[]>()
+
+      client.setQueryData(['todos'], ['milk'])
+      void client.fetchQuery(['todos'], () => new Subject<string[]>(), {
+        meta: { by: 'first' },
+      })
+      void client.fetchQuery(['todos'], () => second, {
+        meta: { by: 'second' },
+        cancelRefetch: true,
+      })
+      second.next(['bread'])
+      flushMicrotasks()
+
+      expect(calls.map((call) => call.query.meta)).toEqual([
+        { by: 'second' },
+        { by: 'second' },
+      ])
+    }))
+
     it('is that of the query of injectQueries that the fetch is made for', fakeAsync(() => {
       provide()
 
@@ -973,6 +995,52 @@ describe('withQueryCache', () => {
       expect(query?.state.data).toEqual(['milk'])
       expect(query?.state.isInvalidated).toBe(false)
       flush()
+    }))
+
+    it('hands over the query as the fetch left it, whatever a subscriber of queryEvents does to it on hearing of the fetch', fakeAsync(() => {
+      provide()
+      // Marks the query stale as soon as its data lands.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success') return
+
+        void client.invalidateQueries({
+          queryKey: event.query.queryKey,
+          refetchType: 'none',
+        })
+      })
+
+      void client.query({ queryKey: ['todos'], queryFn: () => of(['milk']) })
+      flushMicrotasks()
+
+      expect(client.getQueryState(['todos'])?.isInvalidated).toBe(true)
+      expect(calls.map((call) => call.query.state.isInvalidated)).toEqual([
+        false,
+        false,
+      ])
+    }))
+
+    it('hands over the query as the failed fetch left it, whatever a subscriber of queryEvents does to it on hearing of the failure', fakeAsync(() => {
+      provide()
+      // Shows something in place of the error as soon as the fetch fails.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'error') return
+
+        client.setQueryData(['todos'], ['fallback'])
+      })
+
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => {})
+      flushMicrotasks()
+
+      expect(client.getQueryState(['todos'])?.status).toBe('success')
+      expect(calls.map((call) => call.query.state.status)).toEqual([
+        'error',
+        'error',
+      ])
     }))
 
     // Nothing waits for a callback, but a server render waits for what keeps

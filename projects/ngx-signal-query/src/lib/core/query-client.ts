@@ -1,4 +1,5 @@
 import { inject, Injectable, untracked } from '@angular/core'
+import type { Observable } from 'rxjs'
 
 import { onReconnect, onWindowFocus } from './browser-events'
 import { injectHostApp } from './host-app'
@@ -11,8 +12,8 @@ import {
   type FetchBehavior,
   type Query,
 } from './query'
-import { QueryCache } from './query-cache'
-import { MutationCache } from './mutation-cache'
+import { QueryCache, type QueryCacheNotifyEvent } from './query-cache'
+import { MutationCache, type MutationCacheNotifyEvent } from './mutation-cache'
 import type { MutationFilters, MutationOptions } from './mutation'
 import { defaultRetryDelay } from './retryer'
 import { functionalUpdate, whenAllSettled } from './utils'
@@ -87,6 +88,53 @@ export class QueryClient {
         this.#cache.getAll().forEach((query) => query.onOnline()),
       ),
     )
+  }
+
+  /**
+   * Every change to the queries in the cache, as it happens: a query added or
+   * removed, its state updated, a component that starts or stops showing it
+   * (see {@link QueryCacheNotifyEvent}). Each event holds the query as it was
+   * right after the change: later changes don't alter it.
+   *
+   * A subscriber hears of each change synchronously: of a write by
+   * `setQueryData()`, say, before the call returns. It runs outside any
+   * reactive context, so what it reads doesn't become a dependency of an
+   * effect or a `computed`. An error it throws doesn't undo the change, and
+   * the other subscribers still hear of it. When the injector that provides
+   * the client is destroyed, the stream completes, with no `removed` events
+   * for the queries that go with it.
+   *
+   * @example
+   * ```ts
+   * constructor() {
+   *   this.#client.queryEvents
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe((event) => console.debug(event.type, event.query.queryKey))
+   * }
+   * ```
+   */
+  get queryEvents(): Observable<QueryCacheNotifyEvent> {
+    return this.#cache.events
+  }
+
+  /**
+   * Every change to the mutations, as it happens: a run made or dropped, its
+   * state updated, a component that starts or stops showing it (see
+   * {@link MutationCacheNotifyEvent}). Each event holds the run as it was
+   * right after the change. Subscribers hear of the changes the way they do
+   * of the queries' (see {@link QueryClient.queryEvents}).
+   *
+   * @example
+   * ```ts
+   * constructor() {
+   *   this.#client.mutationEvents
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe((event) => console.debug(event.type, event.mutation.state))
+   * }
+   * ```
+   */
+  get mutationEvents(): Observable<MutationCacheNotifyEvent> {
+    return this.#mutationCache.events
   }
 
   /** Returns the underlying query cache. Advanced/internal use. */
@@ -715,9 +763,16 @@ export class QueryClient {
    */
   removeQueries(filters?: QueryFilters): void {
     untracked(() =>
-      this.#cache
-        .findAll(filters)
-        .forEach((query) => this.#cache.remove(query)),
+      this.#cache.findAll(filters).forEach((query) => {
+        // A subscriber that heard of an earlier one may have dropped it.
+        if (!this.#cache.remove(query)) return
+
+        this.#cache.emit({
+          type: 'removed',
+          query: query.snapshot(),
+          reason: 'removeQueries',
+        })
+      }),
     )
   }
 
@@ -745,8 +800,29 @@ export class QueryClient {
    */
   clear(): void {
     untracked(() => {
-      this.#cache.clear()
+      // One at a time, each reported as it goes, as removeQueries() does: a
+      // subscriber that hears of one may change the ones after it.
+      this.#cache.getAll().forEach((query) => {
+        if (!this.#cache.remove(query)) return
+
+        this.#cache.emit({
+          type: 'removed',
+          query: query.snapshot(),
+          reason: 'clear',
+        })
+      })
+
+      // Read now: a subscriber may have started a run meanwhile.
+      const runs = this.#mutationCache.getAll()
+
       this.#mutationCache.clear()
+      runs.forEach((run) =>
+        this.#mutationCache.emit({
+          type: 'removed',
+          mutation: run.snapshot(),
+          reason: 'clear',
+        }),
+      )
     })
   }
 

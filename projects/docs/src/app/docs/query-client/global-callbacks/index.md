@@ -190,6 +190,32 @@ A callback that throws, other than the global `onMutate` (see [Calling a write o
 
 Nothing waits for a promise that a **query** callback returns: by the time it's called, the query shows the outcome. So on the server, one that rejects after the page is sent, with the app torn down by then, surfaces as an unhandled rejection rather than in the `ErrorHandler`. A request a callback makes with `HttpClient` holds the page up all the same, as any `HttpClient` request does. **Mutation** callbacks are waited for, as the mutation's own hooks are, unlike the callbacks a call passes to `mutate()`: nothing waits for those.
 
+## Every change: `queryEvents` and `mutationEvents`
+
+The callbacks hear how each fetch or write ends. To follow everything that happens in the cache, to log it while you develop, keep a copy of it in storage or pass it on to other tabs, subscribe to the client's events: `queryEvents` for the queries, `mutationEvents` for the mutations.
+
+```ts
+// app.config.ts
+provideAppInitializer(() => {
+  injectQueryClient()
+    .queryEvents.pipe(takeUntilDestroyed())
+    .subscribe((event) => console.debug(event.type, event.query.queryKey))
+})
+```
+
+Each event has a `type`, and holds the query or the run as the change left it: in `query`, a snapshot like the one the callbacks get (see [What `query` tells you](#what-query-tells-you)), or in `mutation`.
+
+| `type` | When | And |
+| --- | --- | --- |
+| `added` | The cache gets a query for a key it didn't hold, or a run that `mutate()` makes. |  |
+| `removed` | The cache drops it. | `reason`: `'gc'` once nothing has used it for its `gcTime` (a run, once it's done and no component shows it), `'removeQueries'` or `'clear'`. |
+| `updated` | Its state changes. | `action.type`: for a query `'fetch'`, `'failed'` for each failed attempt, `'success'` for data from a fetch or a write, `'error'`, `'invalidate'` or `'cancel'`; for a run `'pending'`, `'failed'`, `'success'` or `'error'`. |
+| `observerAdded`, `observerRemoved` | A component starts or stops showing it. |  |
+
+A subscriber hears of each change as it happens, before the call that made it returns, and outside any reactive context: what it reads doesn't become a dependency of an effect or a `computed`. It may call the client back, to put a default back when a query goes, say. An error it throws doesn't undo the change, and the other subscribers still hear of it. Unlike a mutation's callbacks, nothing waits for a subscriber.
+
+It hears of what changes from the moment it subscribes: what the cache holds already, such as the data that [`withHydration()`](/server-rendering) brought over, isn't announced, and `getQueriesData({})` reads it. Once the injector that provides the client is destroyed, as after a server render, the streams complete, with no `removed` for the queries that go with it, so a copy kept in storage stays as it was.
+
 ## Default hooks or global callbacks?
 
 |  | Default hooks | Global callbacks |
@@ -201,4 +227,4 @@ Nothing waits for a promise that a **query** callback returns: by the time it's 
 
 They work together: the global callback first, then the mutation's own hook, or the default one if it has none.
 
-If you come from TanStack Query: these are its `QueryCache` and `MutationCache` callbacks, given to the client as features. The differences: a callback that throws here, other than `onMutate`, goes to the `ErrorHandler` and leaves the outcome as it is; `query` and `mutation` are snapshots, with no `options` (a mutation's key is `mutation.mutationKey`); and `meta` reaches only the callbacks and the `select` of `injectMutationState`, not `queryFn` or `mutationFn`.
+If you come from TanStack Query: these are its `QueryCache` and `MutationCache` callbacks, given to the client as features. The differences: a callback that throws here, other than `onMutate`, goes to the `ErrorHandler` and leaves the outcome as it is; `query` and `mutation` are snapshots, with no `options` (a mutation's key is `mutation.mutationKey`); and `meta` reaches only the callbacks and the `select` of `injectMutationState`, not `queryFn` or `mutationFn`. The caches' `subscribe()` is `queryEvents` and `mutationEvents` on the client, whose events hold snapshots too, and whose `removed` says why.

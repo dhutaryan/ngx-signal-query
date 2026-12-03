@@ -28,6 +28,8 @@ export type {
   MutationState,
   MutationStatus,
 } from './lib/core/mutation'
+export type { QueryCacheNotifyEvent } from './lib/core/query-cache'
+export type { MutationCacheNotifyEvent } from './lib/core/mutation-cache'
 export { QueryClientFeatureKind } from './lib/features/feature'
 export type { QueryClientFeature } from './lib/features/feature'
 export { withDefaultOptions } from './lib/features/with-default-options'

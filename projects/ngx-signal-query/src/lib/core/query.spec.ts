@@ -1310,6 +1310,31 @@ describe('Query', () => {
       expect(query.state().dataUpdateCount).toBe(2)
     })
 
+    it('are in the change that restore() reports, along with the data it takes over', () => {
+      const { query, cache } = createQuery<string[]>()
+
+      query.restore(['a'], {
+        dataUpdatedAt: 1,
+        dataUpdateCount: 3,
+        errorUpdateCount: 1,
+        errorUpdatedAt: 2,
+      })
+
+      expect(cache.emit).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({
+          type: 'updated',
+          query: jasmine.objectContaining({
+            state: jasmine.objectContaining({
+              data: ['a'],
+              dataUpdateCount: 3,
+              errorUpdateCount: 1,
+              errorUpdatedAt: 2,
+            }),
+          }),
+        }),
+      )
+    })
+
     it('count a write by hand as data, but not a seed of initialData', () => {
       const { query } = createQuery<number>()
 

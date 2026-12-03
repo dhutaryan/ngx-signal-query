@@ -1,7 +1,8 @@
-import { signal } from '@angular/core'
+import { DestroyRef, inject, signal, untracked } from '@angular/core'
+import { Subject } from 'rxjs'
 
 /** @internal */
-export abstract class Cache<TEntry> {
+export abstract class Cache<TEntry, TEvent> {
   readonly #entries = signal<TEntry[]>([])
 
   // Reactive snapshot of all entries; updated on add/remove/clear so that
@@ -10,6 +11,18 @@ export abstract class Cache<TEntry> {
   protected readonly entries = this.#entries.asReadonly()
 
   readonly #entriesMap = new Map<string, TEntry>()
+  readonly #events = new Subject<TEvent>()
+
+  // What emit() reports, for the client to hand out: an Observable, which
+  // has no next(). It must follow `#events`, which it reads during
+  // initialization (field init order).
+  // eslint-disable-next-line @typescript-eslint/member-ordering
+  readonly events = this.#events.asObservable()
+
+  constructor() {
+    // The events end with the injector that provides the cache.
+    inject(DestroyRef).onDestroy(() => this.#events.complete())
+  }
 
   getAll(): TEntry[] {
     return Array.from(this.#entriesMap.values())
@@ -27,6 +40,15 @@ export abstract class Cache<TEntry> {
   // computation is done. The second update reaches it.
   notifyLater(): void {
     queueMicrotask(() => this.#sync())
+  }
+
+  /**
+   * Tells the subscribers of `events` of a change, at once, outside any
+   * reactive context: what they read doesn't become a dependency of the
+   * effect or the computed that the change was made from.
+   */
+  emit(event: TEvent): void {
+    untracked(() => this.#events.next(event))
   }
 
   protected addEntry(key: string, entry: TEntry): TEntry {

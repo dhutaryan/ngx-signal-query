@@ -6,8 +6,12 @@ import type { QueryState } from '../lib/core/types'
 export function createQuery<TData, TError = Error, TQueryFnData = TData>(
   gcTime = 5 * 60_000,
 ) {
-  // Query only calls cache.remove(this) on gc; a stub is enough.
-  const cache = { remove: jasmine.createSpy('remove') }
+  // Query only calls cache.remove(this) on gc, and cache.emit() to tell the
+  // cache's subscribers of its changes; stubs are enough.
+  const cache = {
+    remove: jasmine.createSpy('remove'),
+    emit: jasmine.createSpy('emit'),
+  }
   // The app's pending tasks: `held` counts those the query's fetches hold
   // now. As each is removed, `removals` records the query's state and how
   // many are still held.
