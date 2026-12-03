@@ -212,8 +212,9 @@ export type FetchMeta = {
 
 /**
  * A query's state, as {@link QueryClient.getQueryState}, a cache callback
- * (see {@link withQueryCache}) and a `refetchInterval` function get it. Its
- * fields have TanStack Query's names; four older names stay, deprecated,
+ * (see {@link withQueryCache}), a cache event (see
+ * {@link QueryClient.queryEvents}) and a `refetchInterval` function get it.
+ * Its fields have TanStack Query's names; four older names stay, deprecated,
  * until 2.0.
  */
 export interface QueryState<TData, TError = Error> {
@@ -307,19 +308,27 @@ export interface QueryState<TData, TError = Error> {
 }
 
 /**
- * A query, as a cache callback gets it (see {@link withQueryCache}): its key
- * and the key's hash, its state once the fetch ended, and the `meta` of the
- * options that the fetch ran with. It stays as the fetch left it: what
- * happens to the query afterwards doesn't change it.
+ * A query, as a cache callback (see {@link withQueryCache}) or a cache event
+ * (see {@link QueryClient.queryEvents}) gets it: its key and the key's hash,
+ * its state, and the `meta` of the options that its latest fetch ran with. A
+ * callback gets it as the fetch left it, an event as the change left it, and
+ * what happens to the query afterwards doesn't change it.
  */
 export type QuerySnapshot<TData = unknown, TError = unknown> = {
   /** The query's key. */
   readonly queryKey: QueryKey
   /** The key's hash, which the cache keeps the query under. */
   readonly queryHash: string
-  /** The query's state once the fetch ended, its outcome included. */
+  /**
+   * The query's state: for a callback, once the fetch ended, its outcome
+   * included; for an event, right after the change.
+   */
   readonly state: Readonly<QueryState<TData, TError>>
-  /** The `meta` of the options that the fetch ran with, if they have one. */
+  /**
+   * The `meta` of the options that the query's latest fetch ran with, if
+   * they have one: for a callback, the fetch that ended. A query that hasn't
+   * been fetched yet has none.
+   */
   readonly meta: QueryMeta | undefined
 }
 

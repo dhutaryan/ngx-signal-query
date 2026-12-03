@@ -19,7 +19,7 @@ import {
   tick,
 } from '@angular/core/testing'
 import { createApplication } from '@angular/platform-browser'
-import { Observable, of, Subject, throwError } from 'rxjs'
+import { config as rxjsConfig, Observable, of, Subject, throwError } from 'rxjs'
 
 import { mountHost } from '../../spec-helpers/host'
 import {
@@ -41,7 +41,9 @@ import { CancelledError } from './cancelled-error'
 import { injectInfiniteQuery } from './inject-infinite-query'
 import { injectMutation } from './inject-mutation'
 import { injectQuery } from './inject-query'
+import type { MutationCacheNotifyEvent } from './mutation-cache'
 import { provideQueryClient } from './provider'
+import type { QueryCacheNotifyEvent } from './query-cache'
 import { QueryClient } from './query-client'
 import type {
   InfiniteQueryFunctionContext,
@@ -2787,6 +2789,1122 @@ describe('QueryClient', () => {
         tick(1)
         expect(client.getQueryCache().get(['todos'])).toBeUndefined()
       }))
+    })
+  })
+
+  // What a subscriber of queryEvents hears: the queries the cache adds and
+  // drops, each change of a query's state, and the components that start and
+  // stop showing a query.
+  describe('queryEvents', () => {
+    // An event as a line: its type, then why the query was dropped or how its
+    // state changed, then the query's key.
+    function lineOf(event: QueryCacheNotifyEvent): string {
+      const key = JSON.stringify(event.query.queryKey)
+
+      if (event.type === 'removed') return `removed ${event.reason} ${key}`
+
+      if (event.type === 'updated') {
+        return `updated ${event.action.type} ${key}`
+      }
+
+      return `${event.type} ${key}`
+    }
+
+    // Subscribes to the client's queryEvents: the lines of what it hears from
+    // then on.
+    function heard(): string[] {
+      const lines: string[] = []
+
+      client.queryEvents.subscribe((event) => lines.push(lineOf(event)))
+
+      return lines
+    }
+
+    it('reports a query that a component starts to show: added, the component, then its fetch when it starts and when it lands', () => {
+      const lines = heard()
+      const response = new Subject<string[]>()
+
+      mountHost(() =>
+        injectQuery(() => ({ queryKey: ['todos'], queryFn: () => response })),
+      )
+
+      expect(lines).toEqual([
+        'added ["todos"]',
+        'observerAdded ["todos"]',
+        'updated fetch ["todos"]',
+      ])
+
+      response.next(['a'])
+
+      expect(lines.at(-1)).toBe('updated success ["todos"]')
+    })
+
+    it('reports a query that query() brings: added, then its fetch', () => {
+      const lines = heard()
+
+      client.query({ queryKey: ['todos'], queryFn: () => of(['a']) })
+
+      expect(lines).toEqual([
+        'added ["todos"]',
+        'updated fetch ["todos"]',
+        'updated success ["todos"]',
+      ])
+    })
+
+    it('reports a fetch that replaces one in flight, with its own meta', () => {
+      client.setQueryData(['todos'], ['a'])
+      void client.fetchQuery(['todos'], () => new Subject<string[]>(), {
+        meta: { by: 'first' },
+      })
+
+      const fetches: unknown[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'fetch') return
+
+        fetches.push(event.query.meta)
+      })
+      void client.fetchQuery(['todos'], () => new Subject<string[]>(), {
+        meta: { by: 'second' },
+        cancelRefetch: true,
+      })
+
+      expect(fetches).toEqual([{ by: 'second' }])
+    })
+
+    it('reports a first load that ends before the refetch queued during it starts, whether it lands or fails', fakeAsync(() => {
+      const todos = new Subject<string[]>()
+      const user = new Subject<string>()
+
+      client
+        .query({ queryKey: ['todos'], queryFn: () => todos })
+        .catch(() => {})
+      client.query({ queryKey: ['user'], queryFn: () => user }).catch(() => {})
+      // Queued: each first load ends before its refetch starts.
+      void client.fetchQuery(['todos'], () => new Subject<string[]>(), {
+        cancelRefetch: true,
+      })
+      void client.fetchQuery(['user'], () => new Subject<string>(), {
+        cancelRefetch: true,
+      })
+
+      const lines = heard()
+
+      todos.next(['a'])
+      user.error(new Error('down'))
+      flushMicrotasks()
+
+      expect(lines).toEqual([
+        'updated success ["todos"]',
+        'updated fetch ["todos"]',
+        'updated failed ["user"]',
+        'updated error ["user"]',
+        'updated fetch ["user"]',
+      ])
+    }))
+
+    it('reports data that comes without a fetch as success: a write of setQueryData() or setQueriesData(), and the seed of initialData', () => {
+      const lines = heard()
+
+      client.setQueryData(['todos'], ['a'])
+      client.setQueriesData<string[]>({ queryKey: ['todos'] }, (todos) => [
+        ...(todos ?? []),
+        'b',
+      ])
+      client.query({
+        queryKey: ['settings'],
+        queryFn: () => of('dark'),
+        initialData: 'light',
+        staleTime: Infinity,
+      })
+
+      expect(lines).toEqual([
+        'added ["todos"]',
+        'updated success ["todos"]',
+        'updated success ["todos"]',
+        'added ["settings"]',
+        'updated success ["settings"]',
+      ])
+    })
+
+    it('reports a fetch that fails: each failed attempt, the last one too, then the error', fakeAsync(() => {
+      const attempts: Array<Subject<string>> = []
+      const changes: string[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated') return
+
+        changes.push(
+          `${event.action.type} ${event.query.state.fetchFailureCount}`,
+        )
+      })
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => {
+            const attempt = new Subject<string>()
+
+            attempts.push(attempt)
+
+            return attempt
+          },
+          retry: 1,
+          retryDelay: 10,
+        })
+        .catch(() => {})
+
+      attempts[0].error(new Error('first'))
+      tick(10)
+      attempts[1].error(new Error('last'))
+
+      expect(changes).toEqual(['fetch 0', 'failed 1', 'failed 2', 'error 2'])
+    }))
+
+    it('reports an invalidation, then the refetch that it starts for a component that shows the query', () => {
+      const responses: Array<Subject<string[]>> = []
+
+      mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos'],
+          queryFn: () => {
+            const response = new Subject<string[]>()
+
+            responses.push(response)
+
+            return response
+          },
+        })),
+      )
+      responses[0].next(['a'])
+
+      const lines = heard()
+
+      client.invalidateQueries({ queryKey: ['todos'] })
+
+      expect(lines).toEqual([
+        'updated invalidate ["todos"]',
+        'updated fetch ["todos"]',
+      ])
+    })
+
+    it("doesn't report an invalidation of a query that's marked stale already", () => {
+      client.setQueryData(['todos'], ['a'])
+
+      const lines = heard()
+
+      client.invalidateQueries({ queryKey: ['todos'] })
+      client.invalidateQueries({ queryKey: ['todos'] })
+
+      expect(lines).toEqual(['updated invalidate ["todos"]'])
+    })
+
+    it('reports an invalidation made while the query fetches', () => {
+      client.setQueryData(['todos'], ['a'])
+      void client.fetchQuery(['todos'], () => new Subject<string[]>())
+
+      const lines = heard()
+
+      void client.invalidateQueries({
+        queryKey: ['todos'],
+        refetchType: 'none',
+      })
+
+      expect(lines).toEqual(['updated invalidate ["todos"]'])
+    })
+
+    it('reports an invalidation of a query whose fetch failed: its mark outlives the error', () => {
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => {})
+
+      const lines = heard()
+
+      // The failure marks the query stale until it's back in success; the
+      // invalidation marks it beyond that, such as for a next page that an
+      // infinite list adds.
+      void client.invalidateQueries({
+        queryKey: ['todos'],
+        refetchType: 'none',
+      })
+
+      expect(lines).toEqual(['updated invalidate ["todos"]'])
+    })
+
+    it("reports the cancel of a fetch whose request runs on: a Promise that doesn't read the signal", fakeAsync(() => {
+      client.setQueryData(['todos'], ['a'])
+      void client.fetchQuery(['todos'], () => new Promise<string[]>(() => {}))
+
+      const lines = heard()
+
+      client.cancelQueries({ queryKey: ['todos'] })
+      flushMicrotasks()
+
+      expect(lines).toEqual(['updated cancel ["todos"]'])
+    }))
+
+    it('reports a fetch that cancelQueries() stops as cancel, and nothing for a query with no fetch in flight', () => {
+      client
+        .query({ queryKey: ['todos'], queryFn: () => new Subject<string[]>() })
+        .catch(() => {})
+      client.setQueryData(['user'], 'Ann')
+
+      const lines = heard()
+
+      client.cancelQueries()
+
+      expect(lines).toEqual(['updated cancel ["todos"]'])
+    })
+
+    it('reports a query that gc drops, with gc as the reason', fakeAsync(() => {
+      client.setQueryData(['todos'], ['a'])
+
+      const lines = heard()
+
+      tick(5 * 60_000)
+
+      expect(lines).toEqual(['removed gc ["todos"]'])
+    }))
+
+    it('reports the queries that removeQueries() drops, with it as the reason', () => {
+      client.setQueryData(['todos', 1], 'a')
+      client.setQueryData(['todos', 2], 'b')
+      client.setQueryData(['user'], 'Ann')
+
+      const lines = heard()
+
+      client.removeQueries({ queryKey: ['todos'] })
+
+      expect(lines).toEqual([
+        'removed removeQueries ["todos",1]',
+        'removed removeQueries ["todos",2]',
+      ])
+    })
+
+    it('reports each query that removeQueries() drops once, even when a subscriber drops one of them first', () => {
+      client.setQueryData(['todos', 1], 'a')
+      client.setQueryData(['todos', 2], 'b')
+
+      const lines = heard()
+
+      // Drops the second list as soon as the first one goes.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'removed' || event.query.queryKey[1] !== 1) return
+
+        client.removeQueries({ queryKey: ['todos', 2] })
+      })
+      client.removeQueries({ queryKey: ['todos'] })
+
+      expect(lines).toEqual([
+        'removed removeQueries ["todos",1]',
+        'removed removeQueries ["todos",2]',
+      ])
+    })
+
+    it('reports a query dropped while it fetches as removed, with no cancel of its fetch before', () => {
+      client
+        .query({ queryKey: ['todos'], queryFn: () => new Subject<string[]>() })
+        .catch(() => {})
+
+      const lines = heard()
+
+      client.removeQueries({ queryKey: ['todos'] })
+
+      expect(lines).toEqual(['removed removeQueries ["todos"]'])
+    })
+
+    it('tells a subscriber of a removal once the cache no longer holds the query, whatever removed it', fakeAsync(() => {
+      const held: unknown[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'removed') return
+
+        held.push(client.getQueryState(event.query.queryKey))
+      })
+      client.setQueryData(['gc'], 'a')
+      tick(5 * 60_000)
+      client.setQueryData(['removed'], 'b')
+      client.removeQueries({ queryKey: ['removed'] })
+      client.setQueryData(['cleared'], 'c')
+      client.clear()
+
+      expect(held).toEqual([undefined, undefined, undefined])
+    }))
+
+    it('reports each query that clear() drops, with it as the reason', () => {
+      client.setQueryData(['todos'], ['a'])
+      client.setQueryData(['user'], 'Ann')
+
+      const lines = heard()
+
+      client.clear()
+
+      expect(lines).toEqual([
+        'removed clear ["todos"]',
+        'removed clear ["user"]',
+      ])
+    })
+
+    it('drops and reports one query at a time on clear(), so what a subscriber does to the next one comes in order', () => {
+      client.setQueryData(['user'], 'Ann')
+      client.setQueryData(['settings'], 'dark')
+
+      const lines = heard()
+
+      // Puts the default back as soon as the user goes.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'removed' || event.query.queryKey[0] !== 'user') {
+          return
+        }
+
+        client.setQueryData(['settings'], 'light')
+      })
+      client.clear()
+
+      expect(lines).toEqual([
+        'removed clear ["user"]',
+        'updated success ["settings"]',
+        'removed clear ["settings"]',
+      ])
+      expect(client.getQueryData(['settings'])).toBeUndefined()
+    })
+
+    it('reports nothing more of a query that the cache dropped, such as a component that stops showing it', () => {
+      const { fixture } = mountHost(() =>
+        injectQuery(() => ({ queryKey: ['todos'], queryFn: () => of(['a']) })),
+      )
+      const lines = heard()
+
+      client.clear()
+      fixture.destroy()
+
+      // The component left the query that clear() dropped: one that a
+      // subscriber couldn't tell from a new query under the key.
+      expect(lines).toEqual(['removed clear ["todos"]'])
+    })
+
+    it('reports each component that starts or stops showing a query, not only the first and the last', () => {
+      const response = new Subject<string[]>()
+      const show = (): ReturnType<typeof mountHost> =>
+        mountHost(() =>
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: () => response })),
+        )
+      const lines: string[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (
+          event.type !== 'observerAdded' &&
+          event.type !== 'observerRemoved'
+        ) {
+          return
+        }
+
+        lines.push(lineOf(event))
+      })
+
+      const first = show()
+      const second = show()
+
+      first.fixture.destroy()
+      second.fixture.destroy()
+
+      expect(lines).toEqual([
+        'observerAdded ["todos"]',
+        'observerAdded ["todos"]',
+        'observerRemoved ["todos"]',
+        'observerRemoved ["todos"]',
+      ])
+    })
+
+    it('reports a component that moves to another key, and one that goes away while its fetch is in flight, which stops it', () => {
+      const responses: Array<Subject<string>> = []
+      const queryFn = (): Subject<string> => {
+        const response = new Subject<string>()
+
+        responses.push(response)
+
+        return response
+      }
+      const { fixture, value: id } = mountHost(
+        (id) => injectQuery(() => ({ queryKey: ['todo', id()], queryFn })),
+        1,
+      )
+
+      responses[0].next('milk')
+
+      const lines = heard()
+
+      id.set(2)
+      fixture.detectChanges()
+
+      expect(lines).toEqual([
+        'added ["todo",2]',
+        'observerRemoved ["todo",1]',
+        'observerAdded ["todo",2]',
+        'updated fetch ["todo",2]',
+      ])
+
+      lines.length = 0
+      fixture.destroy()
+
+      // Nobody waits for the fetch of the second key any more.
+      expect(lines).toEqual([
+        'observerRemoved ["todo",2]',
+        'updated cancel ["todo",2]',
+      ])
+    })
+
+    it("reports the fetch of an infinite list's next page, with its direction in the state", () => {
+      const api = server()
+      const { created: list } = mountHost(() =>
+        injectInfiniteQuery(() => listOptions(api)),
+      )
+      const fetches: unknown[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          fetches.push(event.query.state.fetchMeta)
+        }
+      })
+      list.fetchNextPage()
+
+      expect(fetches).toEqual([{ fetchMore: { direction: 'forward' } }])
+    })
+
+    it("holds the query as the change left it, with the meta of the query's latest fetch, and a later change doesn't alter it", () => {
+      const events: QueryCacheNotifyEvent[] = []
+      const response = new Subject<string[]>()
+
+      client.queryEvents.subscribe((event) => events.push(event))
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => response,
+          meta: { source: 'prefetch' },
+        })
+        .catch(() => {})
+      response.next(['a'])
+
+      expect(events.map(lineOf)).toEqual([
+        'added ["todos"]',
+        'updated fetch ["todos"]',
+        'updated success ["todos"]',
+      ])
+
+      const [added, fetching, landed] = events
+
+      // Created before any fetch of it, so with no meta.
+      expect(added.query.state).toEqual(
+        jasmine.objectContaining({ status: 'pending', fetchStatus: 'idle' }),
+      )
+      expect(added.query.meta).toBeUndefined()
+      // The data has landed since, but the event still shows the fetch.
+      expect(fetching.query.state).toEqual(
+        jasmine.objectContaining({
+          status: 'pending',
+          fetchStatus: 'fetching',
+          data: undefined,
+        }),
+      )
+      expect(fetching.query.meta).toEqual({ source: 'prefetch' })
+      expect(landed.query).toEqual({
+        queryKey: ['todos'],
+        queryHash: '["todos"]',
+        state: jasmine.objectContaining({
+          status: 'success',
+          fetchStatus: 'idle',
+          data: ['a'],
+        }),
+        meta: { source: 'prefetch' },
+      })
+    })
+
+    it('tells a subscriber of a write before setQueryData() returns, with the cache as the write left it', () => {
+      let returned = false
+      const reads: unknown[] = []
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated') return
+
+        reads.push(
+          returned,
+          client.getQueryData(['todos']),
+          client.getQueryState(['todos']) === event.query.state,
+        )
+      })
+      client.setQueryData(['todos'], ['a'])
+      returned = true
+
+      expect(reads).toEqual([false, ['a'], true])
+    })
+
+    it("doesn't make a component's query depend on what a subscriber reads", () => {
+      const filter = signal('all')
+      const lines: string[] = []
+
+      // A subscriber that reads a signal of the app on each event.
+      client.queryEvents.subscribe((event) =>
+        lines.push(`${lineOf(event)} ${filter()}`),
+      )
+
+      const { fixture } = mountHost(() =>
+        injectQuery(() => ({ queryKey: ['todos'], queryFn: () => of(['a']) })),
+      )
+      const before = [...lines]
+
+      filter.set('done')
+      fixture.detectChanges()
+
+      // The component neither shows the query anew nor fetches it again.
+      expect(lines).toEqual(before)
+    })
+
+    it("doesn't let a subscriber that throws undo the change, or keep it from the others", fakeAsync(() => {
+      const error = new Error('subscriber failed')
+      const reported: unknown[] = []
+      const onUnhandledError = rxjsConfig.onUnhandledError
+
+      // RxJS reports the error on its own, apart from the change: caught here.
+      rxjsConfig.onUnhandledError = (thrown) => reported.push(thrown)
+
+      const throwing = client.queryEvents.subscribe(() => {
+        throw error
+      })
+
+      try {
+        const lines = heard()
+
+        client.setQueryData(['todos'], ['a'])
+        tick()
+
+        expect(client.getQueryData(['todos'])).toEqual(['a'])
+        expect(lines).toEqual(['added ["todos"]', 'updated success ["todos"]'])
+        expect(reported).toEqual([error, error])
+      } finally {
+        // Gone before fakeAsync runs the gc timer at the end of the spec,
+        // whose removed event it would throw on.
+        throwing.unsubscribe()
+        rxjsConfig.onUnhandledError = onUnhandledError
+      }
+    }))
+
+    it('completes once the injector that provides the client is destroyed, with no removed event for the queries that go with it', () => {
+      const injector = createEnvironmentInjector(
+        [provideQueryClient()],
+        TestBed.inject(EnvironmentInjector),
+      )
+      const child = injector.get(QueryClient)
+      const lines: string[] = []
+      let completed = false
+
+      child.setQueryData(['todos'], ['a'])
+      child.queryEvents.subscribe({
+        next: (event) => lines.push(lineOf(event)),
+        complete: () => (completed = true),
+      })
+
+      injector.destroy()
+
+      expect(completed).toBe(true)
+      expect(lines).toEqual([])
+    })
+
+    it("doesn't make the request of a fetch that a subscriber cancels on hearing of its start", fakeAsync(() => {
+      const queryFn = jasmine.createSpy('queryFn').and.returnValue(of(['a']))
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          client.cancelQueries({ queryKey: ['todos'] })
+        }
+      })
+
+      const result = settled(client.query({ queryKey: ['todos'], queryFn }))
+
+      flushMicrotasks()
+
+      expect(queryFn).not.toHaveBeenCalled()
+      expect(result.error).toBeInstanceOf(CancelledError)
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          status: 'pending',
+          fetchStatus: 'idle',
+          data: undefined,
+        }),
+      )
+    }))
+
+    it('makes only the request of the fetch that a subscriber puts in place of one on hearing of its start', () => {
+      const responses: Array<Subject<string>> = []
+      const queryFn = jasmine.createSpy('queryFn').and.callFake(() => {
+        const response = new Subject<string>()
+
+        responses.push(response)
+
+        return response
+      })
+
+      mountHost(() => injectQuery(() => ({ queryKey: ['todos'], queryFn })))
+      responses[0].next('a')
+      queryFn.calls.reset()
+
+      let replaced = false
+
+      // Refetches the query as soon as a refetch of it starts, once.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'fetch') return
+        if (replaced) return
+
+        replaced = true
+        void client.refetchQueries({ queryKey: ['todos'] })
+      })
+      void client.refetchQueries({ queryKey: ['todos'] })
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
+
+      responses.at(-1)?.next('b')
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({ data: 'b', fetchStatus: 'idle' }),
+      )
+    })
+
+    it('tells a subscriber of a new query once the cache holds it, so a write into it on hearing of it stays', () => {
+      const statuses: unknown[] = []
+
+      // Restores what an earlier visit stored, as a persister would.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'added') return
+
+        statuses.push(client.getQueryState(event.query.queryKey)?.status)
+        client.setQueryData(event.query.queryKey, 'stored')
+      })
+
+      const { created: todos } = mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos'],
+          queryFn: () => new Subject<string>(),
+          staleTime: Infinity,
+        })),
+      )
+
+      expect(statuses).toEqual(['pending'])
+      expect(todos.data()).toBe('stored')
+    })
+
+    it('tells a subscriber of a component that starts showing a query once it counts as shown, so a refetch then is made for it', () => {
+      client.setQueryData(['todos'], ['a'])
+
+      const lines = heard()
+
+      // Refreshes a query as soon as a component shows it.
+      client.queryEvents.subscribe((event) => {
+        if (event.type !== 'observerAdded') return
+
+        void client.refetchQueries({ queryKey: event.query.queryKey })
+      })
+      mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos'],
+          queryFn: () => new Subject<string[]>(),
+          staleTime: Infinity,
+        })),
+      )
+
+      expect(lines).toEqual([
+        'observerAdded ["todos"]',
+        'updated fetch ["todos"]',
+      ])
+    })
+
+    it('keeps a write made during a fetch in place when a subscriber cancels the fetch on hearing of the write', () => {
+      client
+        .query({ queryKey: ['todos'], queryFn: () => new Subject<string[]>() })
+        .catch(() => {})
+      client.queryEvents.subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'success') {
+          client.cancelQueries({ queryKey: ['todos'] })
+        }
+      })
+
+      client.setQueryData(['todos'], ['a'])
+
+      expect(client.getQueryState(['todos'])).toEqual(
+        jasmine.objectContaining({
+          status: 'success',
+          fetchStatus: 'idle',
+          data: ['a'],
+        }),
+      )
+    })
+  })
+
+  // What a subscriber of mutationEvents hears: the runs that mutate() makes
+  // and the cache drops, each change of a run's state, and the components that
+  // start and stop showing a run.
+  describe('mutationEvents', () => {
+    // An event as a line: its type, then why the run was dropped or how its
+    // state changed, then the run's variables, once it has them.
+    function lineOf(event: MutationCacheNotifyEvent): string {
+      const { variables } = event.mutation.state
+      const run = variables === undefined ? '' : ` ${JSON.stringify(variables)}`
+
+      if (event.type === 'removed') return `removed ${event.reason}${run}`
+
+      if (event.type === 'updated') {
+        return `updated ${event.action.type}${run}`
+      }
+
+      return `${event.type}${run}`
+    }
+
+    // Subscribes to the client's mutationEvents: the lines of what it hears
+    // from then on.
+    function heard(): string[] {
+      const lines: string[] = []
+
+      client.mutationEvents.subscribe((event) => lines.push(lineOf(event)))
+
+      return lines
+    }
+
+    // A mutationFn whose every write waits until the spec answers it, by its
+    // variables.
+    function heldWrites(): {
+      mutationFn: (title: string) => Subject<string>
+      answer: (title: string) => void
+    } {
+      const writes = new Map<string, Subject<string>>()
+
+      return {
+        mutationFn: (title) => {
+          const write = new Subject<string>()
+
+          writes.set(title, write)
+
+          return write
+        },
+        answer: (title) => writes.get(title)?.next(`saved ${title}`),
+      }
+    }
+
+    it('reports a run that mutate() makes: added, the component, then the run when it starts and when it lands', () => {
+      const { mutationFn, answer } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+      const lines = heard()
+
+      save.mutate('milk')
+
+      expect(lines).toEqual([
+        'added',
+        'observerAdded',
+        'updated pending "milk"',
+      ])
+
+      answer('milk')
+
+      expect(lines.at(-1)).toBe('updated success "milk"')
+    })
+
+    it('reports the context that onMutate gives as another pending', () => {
+      const { mutationFn } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({
+          mutationFn,
+          onMutate: (title: string) => ({ optimistic: title }),
+        })),
+      )
+      const changes: unknown[] = []
+
+      client.mutationEvents.subscribe((event) => {
+        if (event.type !== 'updated') return
+
+        changes.push([event.action.type, event.mutation.state.context])
+      })
+      save.mutate('milk')
+
+      expect(changes).toEqual([
+        ['pending', undefined],
+        ['pending', { optimistic: 'milk' }],
+      ])
+    })
+
+    it('reports a write that fails: each failed attempt, the last one too, then the error', fakeAsync(() => {
+      const attempts: Array<Subject<string>> = []
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({
+          mutationFn: () => {
+            const attempt = new Subject<string>()
+
+            attempts.push(attempt)
+
+            return attempt
+          },
+          retry: 1,
+          retryDelay: 10,
+        })),
+      )
+      const changes: string[] = []
+
+      client.mutationEvents.subscribe((event) => {
+        if (event.type !== 'updated') return
+
+        changes.push(
+          `${event.action.type} ${event.mutation.state.failureCount}`,
+        )
+      })
+      save.mutate()
+      attempts[0].error(new Error('first'))
+      tick(10)
+      attempts[1].error(new Error('last'))
+
+      expect(changes).toEqual(['pending 0', 'failed 1', 'failed 2', 'error 2'])
+    }))
+
+    it('reports a run that the next mutate() or reset() lets go, and drops it with gc as the reason once it is done', () => {
+      const { mutationFn, answer } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+
+      save.mutate('milk')
+
+      const lines = heard()
+
+      // Still in flight, so it stays in the cache until it lands.
+      save.mutate('bread')
+      answer('milk')
+
+      expect(lines).toEqual([
+        'observerRemoved "milk"',
+        'added',
+        'observerAdded',
+        'updated pending "bread"',
+        'updated success "milk"',
+        'removed gc "milk"',
+      ])
+
+      lines.length = 0
+      answer('bread')
+      save.reset()
+
+      expect(lines).toEqual([
+        'updated success "bread"',
+        'observerRemoved "bread"',
+        'removed gc "bread"',
+      ])
+    })
+
+    it('reports a component that goes away while its run is in flight, and drops the run once it lands', () => {
+      const { mutationFn, answer } = heldWrites()
+      const { fixture, created: save } = mountHost(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+
+      save.mutate('milk')
+
+      const lines = heard()
+
+      fixture.destroy()
+      answer('milk')
+
+      expect(lines).toEqual([
+        'observerRemoved "milk"',
+        'updated success "milk"',
+        'removed gc "milk"',
+      ])
+    })
+
+    it('reports a component that moves to another key: the run of the key before is let go', () => {
+      const { mutationFn, answer } = heldWrites()
+      const {
+        fixture,
+        created: save,
+        value: id,
+      } = mountHost(
+        (id) =>
+          injectMutation(() => ({ mutationKey: ['todo', id()], mutationFn })),
+        1,
+      )
+
+      save.mutate('milk')
+      answer('milk')
+
+      const lines = heard()
+
+      id.set(2)
+      fixture.detectChanges()
+
+      expect(lines).toEqual(['observerRemoved "milk"', 'removed gc "milk"'])
+    })
+
+    it("reports each run that clear() drops, with it as the reason, and doesn't report a run in flight then as removed again once it lands", () => {
+      const writes = heldWrites()
+      const done = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn: writes.mutationFn })),
+      )
+      const inFlight = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn: writes.mutationFn })),
+      )
+
+      done.mutate('milk')
+      writes.answer('milk')
+      inFlight.mutate('bread')
+
+      const lines = heard()
+
+      client.clear()
+      // reset() lets the run go, so it would leave the cache once it lands,
+      // but clear() has dropped it already.
+      inFlight.reset()
+      writes.answer('bread')
+
+      expect(lines).toEqual([
+        'removed clear "milk"',
+        'removed clear "bread"',
+        'observerRemoved "bread"',
+        'updated success "bread"',
+      ])
+    })
+
+    it('drops and reports on clear() a run that a subscriber starts while it drops the queries', () => {
+      const { mutationFn } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+
+      client.setQueryData(['todos'], ['a'])
+      // Sends a write as soon as the list goes.
+      client.queryEvents.subscribe((event) => {
+        if (event.type === 'removed') save.mutate('milk')
+      })
+
+      const lines = heard()
+
+      client.clear()
+
+      expect(lines).toEqual([
+        'added',
+        'observerAdded',
+        'updated pending "milk"',
+        'removed clear "milk"',
+      ])
+      expect(client.getMutationCache().getAll()).toEqual([])
+    })
+
+    it("tells a subscriber of a run's removal once the cache no longer holds it, whatever removed it", () => {
+      const { mutationFn, answer } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+      const left: number[] = []
+
+      client.mutationEvents.subscribe((event) => {
+        if (event.type !== 'removed') return
+
+        left.push(client.getMutationCache().getAll().length)
+      })
+      save.mutate('milk')
+      answer('milk')
+      save.reset()
+      save.mutate('bread')
+      client.clear()
+
+      expect(left).toEqual([0, 0])
+    })
+
+    it("reports no component for the runs that it starts once it's destroyed", () => {
+      const { mutationFn } = heldWrites()
+      const { fixture, created: save } = mountHost(() =>
+        injectMutation(() => ({ mutationFn })),
+      )
+
+      fixture.destroy()
+
+      const lines = heard()
+
+      save.mutate('milk')
+      save.mutate('bread')
+
+      expect(lines).toEqual([
+        'added',
+        'updated pending "milk"',
+        'added',
+        'updated pending "bread"',
+      ])
+    })
+
+    it("holds the run as the change left it, with its key and meta, and a later change doesn't alter it", () => {
+      const { mutationFn, answer } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({
+          mutationKey: ['todos', 'add'],
+          mutationFn,
+          meta: { source: 'form' },
+        })),
+      )
+      const events: MutationCacheNotifyEvent[] = []
+
+      client.mutationEvents.subscribe((event) => events.push(event))
+      save.mutate('milk')
+      answer('milk')
+
+      expect(events.map(lineOf)).toEqual([
+        'added',
+        'observerAdded',
+        'updated pending "milk"',
+        'updated success "milk"',
+      ])
+
+      const [added, , pending, landed] = events
+
+      expect(added.mutation).toEqual({
+        state: jasmine.objectContaining({ status: 'idle' }),
+        meta: { source: 'form' },
+        mutationKey: ['todos', 'add'],
+      })
+      // The write has landed since, but the event still shows it pending.
+      expect(pending.mutation.state).toEqual(
+        jasmine.objectContaining({
+          status: 'pending',
+          variables: 'milk',
+          data: undefined,
+        }),
+      )
+      expect(landed.mutation.state).toEqual(
+        jasmine.objectContaining({
+          status: 'success',
+          variables: 'milk',
+          data: 'saved milk',
+        }),
+      )
+    })
+
+    it('completes once the injector that provides the client is destroyed, and a run that lands afterwards reports nothing', () => {
+      const injector = createEnvironmentInjector(
+        [provideQueryClient()],
+        TestBed.inject(EnvironmentInjector),
+      )
+      const child = injector.get(QueryClient)
+      const { mutationFn, answer } = heldWrites()
+      const save = injectMutation(() => ({ mutationFn }), { injector })
+      const lines: string[] = []
+      let completed = false
+
+      save.mutate('milk')
+      child.mutationEvents.subscribe({
+        next: (event) => lines.push(lineOf(event)),
+        complete: () => (completed = true),
+      })
+
+      injector.destroy()
+      answer('milk')
+
+      expect(completed).toBe(true)
+      expect(lines).toEqual([])
     })
   })
 

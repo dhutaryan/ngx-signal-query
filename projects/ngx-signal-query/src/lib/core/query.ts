@@ -4,6 +4,7 @@ import {
   type Signal,
   computed,
   signal,
+  untracked,
 } from '@angular/core'
 import {
   type Observable,
@@ -16,7 +17,7 @@ import {
 } from 'rxjs'
 
 import { CancelledError } from './cancelled-error'
-import type { QueryCache } from './query-cache'
+import type { QueryCache, QueryCacheNotifyEvent } from './query-cache'
 import type { QueryCacheCallbacks } from './query-cache-callbacks'
 import { countFailure, defaultRetryDelay, retryer } from './retryer'
 import { type Deferred, deferred, isValidTimeout, replaceData } from './utils'
@@ -27,7 +28,9 @@ import type {
   QueryFunction,
   QueryFunctionContext,
   QueryKey,
+  QueryMeta,
   QueryOptions,
+  QuerySnapshot,
   QueryState,
   QueryStatus,
   StructuralSharingValue,
@@ -111,9 +114,9 @@ export interface QueryConfig {
   queryHash: string
   /**
    * The cache it lives in, which it only reaches to remove itself from once
-   * unused.
+   * unused, and to tell the cache's subscribers of its changes.
    */
-  cache: Pick<QueryCache, 'remove'>
+  cache: Pick<QueryCache, 'remove' | 'emit'>
   /** How long it stays in the cache once nothing uses it. */
   gcTime: number
   /** The app's pending tasks: each of its fetches holds one while in flight. */
@@ -226,6 +229,15 @@ function queryStateOf<TData, TError>(
     failureReason: state.failureReason,
   }
 }
+
+/**
+ * How a write changes a query's state, as the cache's `updated` event tells
+ * it (see QueryCacheNotifyEvent).
+ */
+type QueryChange = Extract<
+  QueryCacheNotifyEvent,
+  { type: 'updated' }
+>['action']['type']
 
 /**
  * How many times something has landed in the query: a fetch, with data or
@@ -483,17 +495,24 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   #inFlight: InFlightFetch<TData, TError, TQueryFnData> | null = null
   /** The structuralSharing of the fetch whose response the query holds. */
   #fetchedStructuralSharing: StructuralSharingValue<TData> | undefined
+  /**
+   * The meta of the latest fetch's options, which the query's snapshots carry
+   * (see snapshot): undefined until its first fetch. A caller that joins a
+   * fetch doesn't change it.
+   */
+  #meta: QueryMeta | undefined
   readonly #observers = new Set<QuerySubscriber<TData, TError, TQueryFnData>>()
   #gcTime = 0
   #gcTimer: ReturnType<typeof setTimeout> | null = null
   /**
    * Set by destroy(): the query is thrown away. Code still busy with it may
    * call it after that, such as the end of its fetch, or a loop over the
-   * cache's queries, once a callback of the app removed it: it starts no
-   * refetch then, and no gc timer.
+   * cache's queries, once a callback of the app or a subscriber of the
+   * cache's events removed it: it starts no refetch then, no gc timer, and
+   * reports nothing (see #emit).
    */
   #destroyed = false
-  readonly #cache: Pick<QueryCache, 'remove'>
+  readonly #cache: Pick<QueryCache, 'remove' | 'emit'>
   readonly #pendingTasks: Pick<PendingTasks, 'add'>
   readonly #zone: Pick<NgZone, 'run' | 'runOutsideAngular'>
   readonly #callbacks: QueryCacheCallbacks
@@ -524,6 +543,21 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   }
 
   /**
+   * The query as it is now, as the app's callbacks and the cache's
+   * subscribers get it (see QuerySnapshot). It reads the state untracked: a
+   * component starts showing the query from an effect, which mustn't come to
+   * depend on the state that way.
+   */
+  snapshot(): QuerySnapshot<TData, TError> {
+    return {
+      queryKey: this.key,
+      queryHash: this.queryHash,
+      state: untracked(this.state),
+      meta: this.#meta,
+    }
+  }
+
+  /**
    * Keeps the longest gcTime asked for by anything that used the query:
    * whoever created it, each component that showed it, each query(),
    * infiniteQuery() or fetchQuery() call. A shorter one doesn't cut short a
@@ -545,12 +579,17 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   addObserver(observer: QuerySubscriber<TData, TError, TQueryFnData>): void {
     this.#observers.add(observer)
     this.#clearGcTimer()
+    this.#emit({ type: 'observerAdded', query: this.snapshot() })
   }
 
   removeObserver(observer: QuerySubscriber<TData, TError, TQueryFnData>): void {
     // An observer this query doesn't have changes nothing: it mustn't cancel
     // the fetch or schedule gc while others still watch.
     if (!this.#observers.delete(observer)) return
+
+    // Reported before what the observer's leaving brings about, such as the
+    // cancel below.
+    this.#emit({ type: 'observerRemoved', query: this.snapshot() })
 
     // No observers left: nobody waits for the fetch in flight any more. Stop
     // it if that aborts its request; a request that runs on anyway is let
@@ -701,6 +740,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     }
 
     this.#inFlight = inFlight
+    this.#meta = meta
     // Only now that this fetch holds its task: the app mustn't count as
     // stable in between.
     running?.removeTask()
@@ -717,6 +757,12 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       failureReason: null,
       fetchDirection: direction ?? null,
     }))
+    this.#emitUpdated('fetch')
+
+    // A subscriber that heard of the start may have stopped the fetch, or put
+    // another in its place: then this one makes no request, and its promise
+    // settles as that left it.
+    if (this.#inFlight !== inFlight) return outcome.promise
 
     // Started as the fetch is subscribed to, inside it: a behavior that
     // throws as it starts fails the fetch at once, with no retry, and the
@@ -772,12 +818,14 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
           this.#checked(attemptWith({ request, startOver }), inFlight),
         retry,
         retryDelay,
-        onFail: (failureCount, failureReason) =>
+        onFail: (failureCount, failureReason) => {
           this.#state.update((state) => ({
             ...state,
             failureCount,
             failureReason,
-          })),
+          }))
+          this.#emitUpdated('failed')
+        },
         // The retries stop once the last observer has left (retriesStopped,
         // as in TanStack), or once nobody who wants them is left: no queryFn
         // asks for this query, or only that of a component that went away
@@ -820,20 +868,19 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
             errorUpdateCount: this.#state().errorUpdateCount,
             errorUpdatedAt: this.#state().errorUpdatedAt,
           })
+
+          // Taken before the cache's subscribers hear of the fetch: whatever
+          // they do to the query, the app's callbacks get it as the fetch
+          // left it.
+          const query = this.snapshot()
+
+          this.#emitUpdated('success')
           // The app's callbacks come before #refetchIfAsked starts the
           // refetch queued during the fetch: that refetch may land at once,
           // and its callbacks must come after these. A callback that removes
           // the query, or clears the cache on a sign-out, leaves no refetch
           // to start and no gc to schedule (see #destroyed).
-          this.#callbacks.success(
-            {
-              queryKey: this.key,
-              queryHash: this.queryHash,
-              state: this.state(),
-              meta,
-            },
-            data,
-          )
+          this.#callbacks.success(query, data)
           outcome.resolve(data)
           this.#refetchIfAsked(inFlight)
           this.#scheduleGc()
@@ -852,15 +899,12 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
             errorUpdateCount: state.errorUpdateCount + 1,
             errorUpdatedAt: Date.now(),
           }))
-          this.#callbacks.error(
-            {
-              queryKey: this.key,
-              queryHash: this.queryHash,
-              state: this.state(),
-              meta,
-            },
-            err,
-          )
+
+          // As on success: taken before the subscribers hear of the failure.
+          const query = this.snapshot()
+
+          this.#emitUpdated('error')
+          this.#callbacks.error(query, err)
           outcome.reject(err)
           this.#refetchIfAsked(inFlight)
           this.#scheduleGc()
@@ -965,6 +1009,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     // the write when it lands, and may have been read before the change.
     if (this.#inFlight) this.#inFlight.before = this.#state()
 
+    // After `before` holds the write: a subscriber that hears of the write
+    // may stop the fetch.
+    this.#emitUpdated('success')
+
     // A write counts as use: a query nobody observes is kept for another
     // gcTime, so a setQueryData write isn't collected before anyone shows it.
     this.#scheduleGc()
@@ -988,18 +1036,24 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       | 'errorUpdatedAt'
     >,
   ): void {
-    // As a seed, so the write itself adds nothing to the counts taken over.
-    this.setData(data, { updatedAt: dataUpdatedAt, seed: true })
+    // The counts first, so the write's `updated` event carries them. As a
+    // seed, the write itself adds nothing to the counts taken over.
     this.#state.update((state) => ({ ...state, ...counts }))
+    this.setData(data, { updatedAt: dataUpdatedAt, seed: true })
   }
 
   invalidate(): void {
+    const marked = this.#state().isInvalidated
+
     this.#state.update((state) => ({ ...state, isInvalidated: true }))
 
     // The fetch in flight may have read the data before the change, so its
     // response mustn't clear the mark. Hence no early return when the query
     // is marked already: the fetch may be one that the earlier mark started.
     if (this.#inFlight) this.#inFlight.invalidated = true
+
+    // A query marked already hasn't changed.
+    if (!marked) this.#emitUpdated('invalidate')
   }
 
   shouldFetch(staleTime: number): boolean {
@@ -1026,9 +1080,12 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
         : outcome.resolve(data),
     )
 
-    // Only a fetch that stops can leave the query unused: cancelling none
-    // mustn't put off its gc.
-    if (fetching) this.#scheduleGc()
+    // Only a fetch that stops changes the query and can leave it unused:
+    // cancelling none reports nothing, and mustn't put off its gc.
+    if (!fetching) return
+
+    this.#emitUpdated('cancel')
+    this.#scheduleGc()
   }
 
   /**
@@ -1086,13 +1143,37 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   }
 
   /**
+   * Tells the cache's subscribers that the query's state changed, and how,
+   * with the query as it is now. A subscriber may call the client back, so a
+   * method tells them once the query's state, and the fetch in flight, are
+   * as the change leaves them. What the method does after that, such as
+   * scheduling gc, allows for whatever the subscriber did (see #destroyed).
+   */
+  #emitUpdated(change: QueryChange): void {
+    this.#emit({
+      type: 'updated',
+      query: this.snapshot(),
+      action: { type: change },
+    })
+  }
+
+  /**
+   * Tells the cache's subscribers of a change, unless the query is
+   * destroyed: the cache has dropped it and said so, and a subscriber
+   * couldn't tell it from a query that the key brings back.
+   */
+  #emit(event: QueryCacheNotifyEvent): void {
+    if (!this.#destroyed) this.#cache.emit(event)
+  }
+
+  /**
    * Runs the refetch queued after the fetch that just ended (see
    * #queuedRefetchArgs), unless an attempt that started over began after the
    * refetch was last asked for: then all the data the fetch lands with was
    * read after the reason for the refetch (see InFlightFetch.refetchAsked).
-   * A query destroyed meanwhile, by a callback of the app that heard of the
-   * fetch, refetches nothing. Whoever asked gets the refetch's outcome, or
-   * the fetch's.
+   * A query destroyed meanwhile, by a callback of the app or a subscriber of
+   * the cache's events that heard of the fetch, refetches nothing. Whoever
+   * asked gets the refetch's outcome, or the fetch's.
    */
   #refetchIfAsked(inFlight: InFlightFetch<TData, TError, TQueryFnData>): void {
     const queued = inFlight.queuedRefetch
@@ -1316,7 +1397,16 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
         this.#gcTimer = null
 
         // A fetch still in flight keeps it: the fetch's end calls this again.
-        if (!this.#inFlight) this.#cache.remove(this)
+        if (this.#inFlight) return
+
+        this.#cache.remove(this)
+        // Straight to the cache: the query is destroyed by now, and reports
+        // nothing through #emit.
+        this.#cache.emit({
+          type: 'removed',
+          query: this.snapshot(),
+          reason: 'gc',
+        })
       }, this.#gcTime),
     )
   }

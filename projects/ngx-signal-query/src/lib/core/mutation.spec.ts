@@ -61,9 +61,12 @@ describe('Mutation', () => {
     // tasks: `held` counts those held now. As each is removed, `removals`
     // records the mutation's state and how many are still held.
     function withTasks(options: MutationOptions<string, Error, void, unknown>) {
-      // The mutation only calls cache.remove(this) once done; a stub is
-      // enough.
-      const cache = { remove: jasmine.createSpy('remove') }
+      // The mutation only calls cache.remove(this) once done, and cache.emit()
+      // to tell the cache's subscribers of its changes; stubs are enough.
+      const cache = {
+        remove: jasmine.createSpy('remove'),
+        emit: jasmine.createSpy('emit'),
+      }
       const tasks = {
         held: 0,
         removals: [] as Array<{

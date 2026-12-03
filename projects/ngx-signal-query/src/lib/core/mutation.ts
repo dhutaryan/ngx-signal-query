@@ -22,7 +22,7 @@ import {
   type Observable,
 } from 'rxjs'
 
-import type { MutationCache } from './mutation-cache'
+import type { MutationCache, MutationCacheNotifyEvent } from './mutation-cache'
 import type { MutationCacheCallbacks } from './mutation-cache-callbacks'
 import { countFailure, defaultRetryDelay, retryer } from './retryer'
 import type { MutationMeta, RetryDelayValue, RetryValue } from './types'
@@ -176,10 +176,11 @@ export type MutationOptions<TData, TError, TVariables, TContext> = {
 }
 
 /**
- * A run of a mutation, as a cache callback (see {@link withMutationCache})
- * and the `select` of {@link injectMutationState} get it: its state when
- * they're called, still `'pending'` while the hooks run, and the `meta` and
- * `mutationKey` of its options.
+ * A run of a mutation, as a cache callback (see {@link withMutationCache}),
+ * the `select` of {@link injectMutationState} and a cache event (see
+ * {@link QueryClient.mutationEvents}) get it: its state when they're called,
+ * still `'pending'` while the hooks run, and the `meta` and `mutationKey` of
+ * its options.
  */
 export type MutationSnapshot<
   TData = unknown,
@@ -187,14 +188,17 @@ export type MutationSnapshot<
   TVariables = unknown,
   TContext = unknown,
 > = {
-  /** The run's state when the callback or `select` is called. */
+  /**
+   * The run's state when the callback, `select` or the event's subscriber is
+   * called.
+   */
   readonly state: Readonly<MutationState<TData, TError, TVariables, TContext>>
   /** The `meta` of the mutation's options, if they have one. */
   readonly meta: MutationMeta | undefined
   /** The `mutationKey` of the mutation's options, if they have one. */
   // Optional, unlike meta: an app's test that builds a snapshot by hand
   // still compiles, the way it did before keys (see Mutation#snapshot for
-  // the one that the callbacks and select get).
+  // the one that the callbacks, select and the events get).
   readonly mutationKey?: MutationKey
 }
 
@@ -324,9 +328,10 @@ export type MutationConfig<TData, TError, TVariables, TContext> = {
   options: MutationOptions<TData, TError, TVariables, TContext>
   /**
    * The cache it lives in, which it only reaches to remove itself from once
-   * it's done and nobody observes it.
+   * it's done and nobody observes it, and to tell the cache's subscribers of
+   * its changes.
    */
-  cache: Pick<MutationCache, 'remove'>
+  cache: Pick<MutationCache, 'remove' | 'emit'>
   /**
    * The app's pending tasks: each run holds one until its last hook is done.
    */
@@ -338,6 +343,15 @@ export type MutationConfig<TData, TError, TVariables, TContext> = {
   /** The app's callbacks for every mutation, which run before its own hooks. */
   callbacks: MutationCacheCallbacks
 }
+
+/**
+ * How a write changes a run's state, as the cache's `updated` event tells it
+ * (see MutationCacheNotifyEvent).
+ */
+type MutationChange = Extract<
+  MutationCacheNotifyEvent,
+  { type: 'updated' }
+>['action']['type']
 
 /** @internal */
 export class Mutation<
@@ -360,7 +374,7 @@ export class Mutation<
 
   #observers = 0
   readonly #options: MutationOptions<TData, TError, TVariables, TContext>
-  readonly #cache: Pick<MutationCache, 'remove'>
+  readonly #cache: Pick<MutationCache, 'remove' | 'emit'>
   readonly #pendingTasks: Pick<PendingTasks, 'add'>
   readonly #zone: Pick<NgZone, 'run' | 'runOutsideAngular'>
   readonly #reportError: (error: unknown) => void
@@ -395,6 +409,7 @@ export class Mutation<
 
   addObserver(): void {
     this.#observers++
+    this.#cache.emit({ type: 'observerAdded', mutation: this.snapshot() })
   }
 
   /**
@@ -407,6 +422,9 @@ export class Mutation<
     if (this.#observers === 0) return
 
     this.#observers--
+    // Reported before what the observer's leaving brings about: the run's
+    // removal, once it's done.
+    this.#cache.emit({ type: 'observerRemoved', mutation: this.snapshot() })
 
     this.#disposeIfDone()
   }
@@ -442,6 +460,7 @@ export class Mutation<
       failureReason: null,
       submittedAt: Date.now(),
     })
+    this.#emitUpdated('pending')
 
     // The outcome is fixed before the hooks that report it run: by the app's
     // onMutate, the mutation's own and then the write. Either onMutate calls
@@ -454,9 +473,13 @@ export class Mutation<
       .pipe(
         // Only the mutation's own onMutate makes the context.
         concatMap(() => awaitHook(() => this.#options.onMutate?.(variables))),
-        tap((context) =>
-          this.#state.update((state) => ({ ...state, context })),
-        ),
+        tap((context) => {
+          // No context from onMutate: the run hasn't changed.
+          if (context === this.state().context) return
+
+          this.#state.update((state) => ({ ...state, context }))
+          this.#emitUpdated('pending')
+        }),
         concatMap(() => this.#request(variables)),
         map(
           (data): Outcome<TData, TError> => ({
@@ -484,6 +507,7 @@ export class Mutation<
           ...outcome,
           ...(outcome.status === 'error' && countFailure(state, outcome.error)),
         }))
+        this.#emitUpdated(outcome.status)
         this.#disposeIfDone()
         // The signals show how it went by now, which the callbacks of the
         // call may read.
@@ -503,8 +527,8 @@ export class Mutation<
   }
 
   /**
-   * What the app's callbacks and the `select` of
-   * {@link injectMutationState} get of the run: its current state, and the
+   * What the app's callbacks, the `select` of {@link injectMutationState}
+   * and the cache's subscribers get of the run: its current state, and the
    * meta and key of its options. A run without a key gets no `mutationKey`
    * field, so its snapshot is what it was before keys: an app's test that
    * compares a whole snapshot still passes.
@@ -539,12 +563,14 @@ export class Mutation<
         ).pipe(take(1)),
       retry,
       retryDelay,
-      onFail: (failureCount, failureReason) =>
+      onFail: (failureCount, failureReason) => {
         this.#state.update((state) => ({
           ...state,
           failureCount,
           failureReason,
-        })),
+        }))
+        this.#emitUpdated('failed')
+      },
     }).pipe(
       throwIfEmpty(
         () => new Error('Mutation function completed without emitting a value'),
@@ -647,8 +673,29 @@ export class Mutation<
   #disposeIfDone(): void {
     if (this.#observers > 0) return
     if (this.state().status === 'pending') return
+    // A run that clear() dropped is out already, and was reported then.
+    if (!this.#cache.remove(this)) return
 
-    this.#cache.remove(this)
+    this.#cache.emit({
+      type: 'removed',
+      mutation: this.snapshot(),
+      reason: 'gc',
+    })
+  }
+
+  /**
+   * Tells the cache's subscribers that the run's state changed, and how, with
+   * the run as it is now. A subscriber may call the client back, so a method
+   * tells them once the run's state is as the change leaves it. What the
+   * method does after that, such as dropping the run, allows for whatever
+   * the subscriber did (see #disposeIfDone).
+   */
+  #emitUpdated(change: MutationChange): void {
+    this.#cache.emit({
+      type: 'updated',
+      mutation: this.snapshot(),
+      action: { type: change },
+    })
   }
 }
 

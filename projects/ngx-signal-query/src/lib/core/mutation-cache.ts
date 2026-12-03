@@ -6,16 +6,50 @@ import {
   type MutationFilters,
   type MutationKey,
   type MutationOptions,
+  type MutationSnapshot,
   Mutation,
 } from './mutation'
 import { injectMutationCacheCallbacks } from './mutation-cache-callbacks'
 import { lazyPendingTasks } from './pending-tasks'
 import { hashKey, partialMatchKey } from './utils'
 
+/**
+ * A change to the mutations, as {@link QueryClient.mutationEvents} reports
+ * it. Each event holds the run as a {@link MutationSnapshot}, taken at the
+ * change, and its `type` tells what happened:
+ * - `added`: a run was made, by a call of `mutate()` or `mutateAsync()`;
+ * - `removed`: a run was dropped, and `reason` says why: `'gc'` once it was
+ *   done and no component showed it any more, or `'clear'` for the client's
+ *   `clear()`;
+ * - `updated`: the run's state changed, and `action.type` says how:
+ *   `'pending'` the run started, or its `onMutate` gave the context;
+ *   `'failed'` an attempt failed, and another follows or the run fails;
+ *   `'success'` or `'error'` the run is done, its hooks included;
+ * - `observerAdded` and `observerRemoved`: a component started or stopped
+ *   showing the run.
+ */
+export type MutationCacheNotifyEvent =
+  | { readonly type: 'added'; readonly mutation: MutationSnapshot }
+  | {
+      readonly type: 'removed'
+      readonly mutation: MutationSnapshot
+      readonly reason: 'gc' | 'clear'
+    }
+  | {
+      readonly type: 'updated'
+      readonly mutation: MutationSnapshot
+      readonly action: {
+        readonly type: 'pending' | 'failed' | 'success' | 'error'
+      }
+    }
+  | { readonly type: 'observerAdded'; readonly mutation: MutationSnapshot }
+  | { readonly type: 'observerRemoved'; readonly mutation: MutationSnapshot }
+
 /** @internal */
 @Injectable()
 export class MutationCache extends Cache<
-  Mutation<unknown, unknown, unknown, unknown>
+  Mutation<unknown, unknown, unknown, unknown>,
+  MutationCacheNotifyEvent
 > {
   #lastId = 0
   // What each mutation it builds needs from the app, having no injector of
@@ -43,6 +77,7 @@ export class MutationCache extends Cache<
       String(mutation.mutationId),
       mutation as Mutation<unknown, unknown, unknown, unknown>,
     )
+    this.emit({ type: 'added', mutation: mutation.snapshot() })
 
     return mutation
   }
@@ -63,10 +98,14 @@ export class MutationCache extends Cache<
     )
   }
 
+  /**
+   * Drops the run from the cache. Returns whether it was there: clear() may
+   * have dropped it already.
+   */
   remove<TData, TError, TVariables, TContext>(
     mutation: Mutation<TData, TError, TVariables, TContext>,
-  ): void {
-    this.removeEntry(String(mutation.mutationId))
+  ): boolean {
+    return this.removeEntry(String(mutation.mutationId))
   }
 }
 
