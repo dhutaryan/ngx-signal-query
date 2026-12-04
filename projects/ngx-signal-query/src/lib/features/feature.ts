@@ -1,9 +1,10 @@
 import type { Provider } from '@angular/core'
 
 /**
- * Discriminator identifying each kind of {@link QueryClientFeature}.
- *
- * @internal
+ * Identifies the kind of a {@link QueryClientFeature}. Each `with*` helper's
+ * return type names the kind, such as
+ * `QueryClientFeature<QueryClientFeatureKind.DefaultOptions>` for
+ * {@link withDefaultOptions}.
  */
 export enum QueryClientFeatureKind {
   DefaultOptions,

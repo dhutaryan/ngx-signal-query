@@ -644,6 +644,7 @@ export type DefinedInitialDataOptions<
  * `TQueryFnData` is what `queryFn` gives: the data itself, unless a fetch
  * makes the data out of several responses, such as the pages of a list.
  *
+ * @deprecated What `defaultQueryOptions()` returns; this name goes in 2.0.
  * @internal
  */
 export type DefaultedQueryOptions<

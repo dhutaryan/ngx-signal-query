@@ -137,12 +137,24 @@ export class QueryClient {
     return this.#mutationCache.events
   }
 
-  /** Returns the underlying query cache. Advanced/internal use. */
+  /**
+   * Returns the underlying query cache, which is internal.
+   *
+   * @deprecated Use `getQueryState()` or `getQueriesData()` for a snapshot of
+   *   queries, and `injectQuery()` or `queryEvents` to follow them; this
+   *   method goes in 2.0.
+   */
   getQueryCache(): QueryCache {
     return this.#cache
   }
 
-  /** Returns the underlying mutation cache. Advanced/internal use. */
+  /**
+   * Returns the underlying mutation cache, which is internal.
+   *
+   * @deprecated Use `injectMutationState()` or `mutationEvents` to follow
+   *   mutations, and `isMutating()` to count the pending ones; this method
+   *   goes in 2.0.
+   */
   getMutationCache(): MutationCache {
     return this.#mutationCache
   }
@@ -159,6 +171,10 @@ export class QueryClient {
    * doesn't retry a failure unless the query or the app sets `retry`, so the
    * page renders without waiting on a timer; the browser polls and tries
    * again once it takes over. `gcTime` is always `Infinity` there.
+   *
+   * @deprecated The client fills in the defaults for every query on its own;
+   *   this method goes in 2.0.
+   * @internal
    */
   defaultQueryOptions<TQueryFnData, TError = Error, TData = TQueryFnData>(
     options: Omit<QueryOptions<TData, TError>, 'queryFn'> & {
@@ -200,6 +216,8 @@ export class QueryClient {
    * default hook runs in the injection context of the injector that provides
    * the client.
    *
+   * @deprecated The client fills in the defaults for every mutation on its
+   *   own; this method goes in 2.0.
    * @internal
    */
   defaultMutationOptions<TData, TError, TVariables, TContext>(

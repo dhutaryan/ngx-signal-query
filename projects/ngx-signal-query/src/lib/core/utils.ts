@@ -129,6 +129,12 @@ const MAX_SHARING_DEPTH = 500
  */
 export function replaceEqualDeep<T>(prev: unknown, next: T, depth?: number): T
 
+/**
+ * The API docs read an overloaded function's JSDoc from its implementation,
+ * so it's marked too.
+ *
+ * @internal
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function replaceEqualDeep(prev: any, next: any, depth = 0): any {
   if (prev === next) return prev
