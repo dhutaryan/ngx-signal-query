@@ -40,7 +40,7 @@ With that one client, it's the same instance everywhere, so a write in one place
 | `infiniteQuery(options)` | The same for an infinite list, from its definition, and get the list. See [Infinite Queries](/queries/infinite-queries#prefetching). |
 | `fetchQuery(key, queryFn, options?)` | The same, with the key, the query function and the options apart. See [Manual Cache Updates](/query-client/manual-cache-updates#without-a-definition-fetchquery). |
 | `queryEvents` / `mutationEvents` | Every change to the queries or the mutations, as an `Observable`, to log, store or sync the cache. See [Global Callbacks](/query-client/global-callbacks#every-change-queryevents-and-mutationevents). |
-| `getQueryCache()` / `getMutationCache()` | The underlying caches — an escape hatch for advanced use. |
+| `getQueryCache()` / `getMutationCache()` | Deprecated: the caches are internal, and these go in 2.0. Use `getQueryState()` or `getQueriesData()` for a snapshot of the queries, `injectQuery` or `queryEvents` to follow them, and `injectMutationState()` or `mutationEvents` to follow the mutations. |
 
 Each of these gets its own page in this section. Most of them take [filters](/query-client/filters) to pick which queries they act on — the same `queryKey` / `exact` matching that drives invalidation.
 

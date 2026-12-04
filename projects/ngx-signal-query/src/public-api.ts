@@ -1,23 +1,76 @@
 /*
  * Public API Surface of ngx-signal-query
+ *
+ * Each name is listed: what a file exports only for the library's own use
+ * stays out of the package. type-tests/public-api.ts checks that the
+ * typings export every name, and public-api.spec.ts checks that the code
+ * exports every value. A new name goes in their lists too.
  */
 
-export * from './lib/core/query-client'
-export * from './lib/core/provider'
-export * from './lib/core/inject-query-client'
-export * from './lib/core/types'
-export * from './lib/core/inject-query'
-export * from './lib/core/inject-infinite-query'
-export * from './lib/core/inject-queries'
-export * from './lib/core/inject-mutation'
-export * from './lib/core/inject-is-fetching'
-export * from './lib/core/inject-is-mutating'
-export * from './lib/core/inject-mutation-state'
-export * from './lib/core/query-options'
-export * from './lib/core/infinite-query-options'
-export * from './lib/core/keep-previous-data'
-export * from './lib/core/mutation-options'
-export * from './lib/core/cancelled-error'
+export { QueryClient } from './lib/core/query-client'
+export { provideQueryClient } from './lib/core/provider'
+export { injectQueryClient } from './lib/core/inject-query-client'
+export type {
+  DataTag,
+  DefaultMutationOptions,
+  DefaultOptions,
+  DefaultQueryOptions,
+  DefaultedQueryOptions,
+  DefinedInfiniteQueryResult,
+  DefinedInitialDataInfiniteOptions,
+  DefinedInitialDataOptions,
+  DefinedQueryResult,
+  FetchDirection,
+  FetchMeta,
+  FetchStatus,
+  GetNextPageParamFunction,
+  GetPreviousPageParamFunction,
+  InfiniteData,
+  InfinitePageOptions,
+  InfiniteQueryFunction,
+  InfiniteQueryFunctionContext,
+  InfiniteQueryOptions,
+  InfiniteQueryResult,
+  InvalidateQueryFilters,
+  MutationMeta,
+  PlaceholderDataFunction,
+  QueryFilters,
+  QueryFunction,
+  QueryFunctionContext,
+  QueryKey,
+  QueryMeta,
+  QueryOptions,
+  QueryResult,
+  QuerySnapshot,
+  QueryState,
+  QueryStatus,
+  RefetchIntervalValue,
+  RefetchOnValue,
+  Register,
+  RetryDelayValue,
+  RetryOnMountValue,
+  RetryValue,
+  StructuralSharingValue,
+  Updater,
+} from './lib/core/types'
+export { injectQuery } from './lib/core/inject-query'
+export { injectInfiniteQuery } from './lib/core/inject-infinite-query'
+export {
+  injectQueries,
+  type InjectQueriesOptions,
+} from './lib/core/inject-queries'
+export { injectMutation } from './lib/core/inject-mutation'
+export { injectIsFetching } from './lib/core/inject-is-fetching'
+export { injectIsMutating } from './lib/core/inject-is-mutating'
+export {
+  injectMutationState,
+  type MutationStateOptions,
+} from './lib/core/inject-mutation-state'
+export { queryOptions } from './lib/core/query-options'
+export { infiniteQueryOptions } from './lib/core/infinite-query-options'
+export { keepPreviousData } from './lib/core/keep-previous-data'
+export { mutationOptions } from './lib/core/mutation-options'
+export { CancelledError } from './lib/core/cancelled-error'
 export type {
   MutateOptions,
   MutationFilters,
@@ -30,8 +83,10 @@ export type {
 } from './lib/core/mutation'
 export type { QueryCacheNotifyEvent } from './lib/core/query-cache'
 export type { MutationCacheNotifyEvent } from './lib/core/mutation-cache'
-export { QueryClientFeatureKind } from './lib/features/feature'
-export type { QueryClientFeature } from './lib/features/feature'
+export {
+  QueryClientFeatureKind,
+  type QueryClientFeature,
+} from './lib/features/feature'
 export { withDefaultOptions } from './lib/features/with-default-options'
 export { withHydration } from './lib/features/with-hydration'
 export {
