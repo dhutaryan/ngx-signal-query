@@ -41,7 +41,7 @@ Stale data isn't thrown away. A stale query still shows its cached data immediat
 
 ## When a component starts showing a query
 
-A component that starts showing a query refetches its data if it's stale, as in steps 2 and 4 above. Two options change that for the start alone; a key switch and `enabled` turning `true` still refetch stale data.
+A component that starts showing a query refetches its data if it's stale, as in steps 2 and 4 above. Two options change that for the start alone; a key switch and options that turn `enabled` on still refetch stale data.
 
 `refetchOnMount` decides for a query with data: `true`, the default, refetches stale data, `'always'` fresh data too, and `false` shows the data as it is, even data that `initialData` seeded or `invalidateQueries()` marked stale. Unlike a `staleTime`, it leaves refetching on focus and reconnect as it is. The usual case for `false` is a route whose resolver has just fetched the data:
 

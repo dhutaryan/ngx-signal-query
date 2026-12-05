@@ -25,6 +25,7 @@ import {
 import type {
   DefaultedQueryOptions,
   PlaceholderDataFunction,
+  QueryBooleanOption,
   QueryFunction,
   QueryKey,
   QueryOptions,
@@ -393,6 +394,42 @@ export function createQueryObserver<
     }
   }
 
+  // Whether the `enabled` option lets this observer fetch q right now: only
+  // `false` holds it back, whether it's the option itself or the answer of a
+  // function, which goes by q as it is. Like TanStack, anything else lets it
+  // fetch, even an answer that the types rule out, such as an `undefined`
+  // from code without strict null checks. It reads q's state tracked, unlike
+  // q.snapshot(), so a computed that asks follows the state; a caller that
+  // mustn't depend on it asks untracked.
+  const enables = (
+    option: QueryBooleanOption<TData, TError> | undefined,
+    q: Query<TData, TError, TQueryFnData>,
+  ): boolean => {
+    const answer =
+      typeof option === 'function'
+        ? option({ ...q.snapshot(), state: q.state() })
+        : option
+
+    return answer !== false
+  }
+
+  // Whether the live options let this observer fetch q right now, asked
+  // untracked for the library's own reads made from someone else's call,
+  // like liveOptions(): false while there are none, and while a function in
+  // `enabled` throws, which mustn't fail the caller or interrupt other
+  // queries either.
+  const liveEnables = (q: Query<TData, TError, TQueryFnData>): boolean => {
+    const options = liveOptions()
+
+    if (!options) return false
+
+    try {
+      return untracked(() => enables(options.enabled, q))
+    } catch {
+      return false
+    }
+  }
+
   // How this observer would fetch q right now, and when it wants q
   // refetched: refetchOptionsFor(q) while it is enabled, null while it is
   // disabled. Polling goes by it, and so does every fetch that the query
@@ -409,7 +446,7 @@ export function createQueryObserver<
     q: Query<TData, TError, TQueryFnData>,
   ): ReturnType<
     QuerySubscriber<TData, TError, TQueryFnData>['fetchOptions']
-  > => (liveOptions()?.enabled === false ? null : refetchOptionsFor(q))
+  > => (liveEnables(q) ? refetchOptionsFor(q) : null)
 
   // The query the subscriber below is registered with, set by the subscriber
   // effect. Not query(): on a key change, that is the next query before
@@ -494,9 +531,23 @@ export function createQueryObserver<
     cleanup(() => untracked(() => q.removeObserver(subscriber)))
   })
 
-  // Memoized so options re-evaluations that leave the flag alone don't wake
-  // the fetch and polling effects.
-  const enabled = computed(() => defaultedOptions().enabled !== false)
+  // Whether this component's options let it fetch the observed query right
+  // now: the answer that isEnabled() shows and that polling goes by. It
+  // follows the query's state and the signals that a function reads, like
+  // TanStack, which resolves enabled again on every update of the query.
+  // Memoized, so changes that leave the answer alone don't wake the polling
+  // effect.
+  const enabled = computed(() => enables(defaultedOptions().enabled, query()))
+
+  // The `enabled` option itself, which the fetch effect goes by: true or
+  // false, or the function, a new one at each evaluation of the options when
+  // it's written inline in them. Memoized, so options re-evaluations that
+  // leave a boolean alone don't wake the effect.
+  const enabledOption = computed(() => {
+    const option = defaultedOptions().enabled
+
+    return typeof option === 'function' ? option : option !== false
+  })
 
   // Whether a component that starts showing q fetches it (TanStack's
   // shouldFetchOnMount): a query with data goes by refetchOnMount, one that
@@ -534,33 +585,61 @@ export function createQueryObserver<
   }
 
   // Whether the fetch effect below has seen a query yet. The first run that
-  // does is the start, enabled or not: once enabled turns true, shouldFetch
-  // decides, as on a key switch.
+  // does is the start, enabled or not: once the options turn `enabled` on,
+  // shouldFetch decides, as on a key switch.
   let started = false
 
-  // Fetch effect: fetches when the component starts showing the query, when
-  // the observed query switches (key change) or when it becomes enabled, not
-  // on every re-evaluation of the options. defaultQueryOptions() builds a
-  // fresh object each time, so tracking it whole would refetch stale data
-  // whenever any signal read in optionsFn changes, even one unrelated to the
-  // key. queryFn, staleTime and the retry policy only parameterise the fetch
-  // and are read untracked (TanStack's shouldFetchOptionally). The start goes
-  // by refetchOnMount and retryOnMount (see fetchesOnStart), every later run
-  // by shouldFetch alone. Invalidation isn't a trigger: invalidateQueries()
-  // refetches each active query once itself. A query it skipped (unobserved,
-  // or its observers disabled) stays invalidated, so the next run here
-  // fetches it (shouldFetch sees isInvalidated), unless that run is the start
-  // and fetchesOnStart says no. A fetch from before the invalidation that
-  // still runs is joined, not replaced; isInvalidated outlives it, so the
-  // next trigger refetches.
-  track(() => {
-    query()
+  // The observed query and the `enabled` option that the fetch effect last
+  // ran with.
+  let lastRun:
+    | {
+        q: Query<TData, TError, TQueryFnData>
+        option: QueryBooleanOption<TData, TError>
+      }
+    | undefined
 
+  // Fetch effect: fetches when the component starts showing the query, when
+  // the observed query switches (key change) or when the options turn
+  // `enabled` on, not on every re-evaluation of the options.
+  // defaultQueryOptions() builds a fresh object each time, so tracking it
+  // whole would refetch stale data whenever any signal read in optionsFn
+  // changes, even one unrelated to the key. queryFn, staleTime and the retry
+  // policy only parameterise the fetch and are read untracked (TanStack's
+  // shouldFetchOptionally). The start goes by refetchOnMount and retryOnMount
+  // (see fetchesOnStart), every later run by shouldFetch alone. Invalidation
+  // isn't a trigger: invalidateQueries() refetches each active query once
+  // itself. A query it skipped (unobserved, or its observers disabled) stays
+  // invalidated, so the next run here fetches it (shouldFetch sees
+  // isInvalidated), unless that run is the start and fetchesOnStart says no.
+  // A fetch from before the invalidation that still runs is joined, not
+  // replaced; isInvalidated outlives it, so the next trigger refetches.
+  //
+  // A function in `enabled` is asked at each run here, untracked, with the
+  // query as it is now, so an answer that the query's state or a signal
+  // turns to yes fetches nothing by itself. The options turn `enabled` on
+  // when the option that this effect last ran with holds the query back as
+  // it is now and theirs lets it fetch (TanStack's shouldFetchOptionally): a
+  // function written inline is a new one at each evaluation of the options,
+  // and one that says what the one before says fetches nothing.
+  track(() => {
+    const observed = query()
     const starting = !started
 
     started = true
 
-    if (!enabled()) return
+    const option = enabledOption()
+    const previous = lastRun
+
+    lastRun = { q: observed, option }
+
+    if (!untracked(() => enables(option, observed))) return
+
+    if (
+      previous?.q === observed &&
+      untracked(() => enables(previous.option, observed))
+    ) {
+      return
+    }
 
     asObserver(({ q, options, args, by }) => {
       const fetches = starting
@@ -729,8 +808,9 @@ export function createQueryObserver<
       () => resolved().status === 'error' && resolved().data !== undefined,
     ),
     isPlaceholderData: computed(() => resolved().isPlaceholderData),
-    // The same `enabled` that the fetch and polling effects read, so the
-    // signal never disagrees with what they do.
+    // The same `enabled` that polling goes by. The fetch effect asks the
+    // option at its own moments instead, so a function's answer may turn
+    // true here with nothing fetched until the next of them.
     isEnabled: enabled,
     isFetched: computed(() => fetchedCount(query().state()) > 0),
     // query() first: a first read resolves the query, which sets `since`.

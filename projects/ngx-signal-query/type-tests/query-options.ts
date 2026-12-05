@@ -239,3 +239,22 @@ const todoList = queryOptions({
 expectTypeOf(injectQuery(() => todoList).data()).toEqualTypeOf<
   Todo[] | undefined
 >()
+
+// enabled
+
+// A definition's function gets the query with the definition's key and data
+// types, and injectQuery still takes the definition.
+const todoById = queryOptions({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: ({ queryKey, state }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todo', number]>()
+    expectTypeOf(state.data).toEqualTypeOf<Todo | undefined>()
+
+    return state.status !== 'error'
+  },
+})
+
+expectTypeOf(injectQuery(() => todoById).data()).toEqualTypeOf<
+  Todo | undefined
+>()

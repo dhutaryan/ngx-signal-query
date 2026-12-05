@@ -598,6 +598,37 @@ describe('injectQueries', () => {
       expect(results()[2].isLoadingError()).toBe(true)
     })
 
+    it('holds back a query of the list whose enabled function says no for its state, on the start and on an invalidation that refetches the others', () => {
+      client.setQueryData(['todo', 1], 'cached')
+      client
+        .query({
+          queryKey: ['todo', 2],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+
+      const queryFn = jasmine
+        .createSpy('queryFn')
+        .and.callFake((id: number) => of(`todo-${id}`))
+      const { fixture, results } = mount(() => ({
+        queries: [1, 2].map((id) => ({
+          queryKey: ['todo', id],
+          queryFn: () => queryFn(id),
+          staleTime: Infinity,
+          enabled: ({ state }) => state.status !== 'error',
+        })),
+      }))
+
+      expect(queryFn).not.toHaveBeenCalled()
+      expect(results()[1].isEnabled()).toBe(false)
+
+      void client.invalidateQueries({ queryKey: ['todo'] })
+      fixture.detectChanges()
+
+      expect(queryFn.calls.allArgs()).toEqual([[1]])
+      expect(results()[1].isLoadingError()).toBe(true)
+    })
+
     it('pairs duplicate keys one-to-one', () => {
       const count = signal(2)
       const queryFn = jasmine.createSpy('queryFn').and.returnValue(of('dup'))

@@ -79,3 +79,30 @@ injectQueries(() => ({
     },
   ],
 }))
+
+// enabled
+
+// An entry's function gets its query, typed by the entry's data, and a
+// definition whose function reads its typed key fits as an entry.
+const gatedTodo = (id: number) =>
+  queryOptions({
+    queryKey: ['todo', id] as const,
+    queryFn: ({ queryKey: [, todoId] }) =>
+      http.get<Todo>(`/api/todos/${todoId}`),
+    enabled: ({ queryKey: [, todoId] }) => todoId > 0,
+  })
+
+injectQueries(() => ({
+  queries: [
+    gatedTodo(1),
+    {
+      queryKey: ['todo', 2],
+      queryFn: () => http.get<Todo>('/api/todos/2'),
+      enabled: ({ state }) => {
+        expectTypeOf(state.data).toEqualTypeOf<Todo | undefined>()
+
+        return state.status !== 'error'
+      },
+    },
+  ],
+}))

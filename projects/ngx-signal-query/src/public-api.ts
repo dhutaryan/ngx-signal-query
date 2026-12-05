@@ -34,6 +34,7 @@ export type {
   InvalidateQueryFilters,
   MutationMeta,
   PlaceholderDataFunction,
+  QueryBooleanOption,
   QueryFilters,
   QueryFunction,
   QueryFunctionContext,

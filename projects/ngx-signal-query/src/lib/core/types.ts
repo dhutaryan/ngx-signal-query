@@ -308,20 +308,27 @@ export interface QueryState<TData, TError = Error> {
 }
 
 /**
- * A query, as a cache callback (see {@link withQueryCache}) or a cache event
- * (see {@link QueryClient.queryEvents}) gets it: its key and the key's hash,
- * its state, and the `meta` of the options that its latest fetch ran with. A
- * callback gets it as the fetch left it, an event as the change left it, and
- * what happens to the query afterwards doesn't change it.
+ * A query, as a cache callback (see {@link withQueryCache}), a cache event
+ * (see {@link QueryClient.queryEvents}) or an `enabled` function (see
+ * {@link QueryBooleanOption}) gets it: its key and the key's hash, its
+ * state, and the `meta` of the options that its latest fetch ran with. A
+ * callback gets it as the fetch left it, an event as the change left it, an
+ * `enabled` function as it is when asked, and what happens to the query
+ * afterwards doesn't change it.
  */
-export type QuerySnapshot<TData = unknown, TError = unknown> = {
+export type QuerySnapshot<
+  TData = unknown,
+  TError = unknown,
+  TQueryKey extends QueryKey = QueryKey,
+> = {
   /** The query's key. */
-  readonly queryKey: QueryKey
+  readonly queryKey: TQueryKey
   /** The key's hash, which the cache keeps the query under. */
   readonly queryHash: string
   /**
    * The query's state: for a callback, once the fetch ended, its outcome
-   * included; for an event, right after the change.
+   * included; for an event, right after the change; for an `enabled`
+   * function, when it's asked.
    */
   readonly state: Readonly<QueryState<TData, TError>>
   /**
@@ -402,6 +409,24 @@ export type RefetchOnValue<TData, TError> =
 export type RetryOnMountValue<TData, TError> =
   | boolean
   | ((query: { state: Readonly<QueryState<TData, TError>> }) => boolean)
+
+/**
+ * An option that's on or off for a query, such as `enabled`: `true` or
+ * `false`, or a function that gets the query (see {@link QuerySnapshot}) and
+ * gives one of these.
+ */
+export type QueryBooleanOption<
+  TData,
+  TError,
+  TQueryKey extends QueryKey = QueryKey,
+> =
+  | boolean
+  | {
+      // Declared as a method, whose parameter is checked both ways, like
+      // QueryFunction: a definition whose key has a narrower type still fits
+      // where any key is expected, such as an entry of injectQueries.
+      option(query: QuerySnapshot<TData, TError, TQueryKey>): boolean
+    }['option']
 
 /**
  * Retry policy: `true`/`false` to enable/disable, a max retry count, or a
@@ -524,9 +549,10 @@ export type QueryOptions<
    * Refetch on a timer while the query is observed and enabled, whatever its
    * `staleTime`. While the page is hidden it doesn't poll, unless
    * `refetchIntervalInBackground` is set. The timer restarts only when the
-   * key, `enabled` or the interval changes. On the server it doesn't poll:
-   * the page shows one fetch, and polling starts once the browser takes over.
-   * See {@link RefetchIntervalValue}.
+   * key changes, the query turns enabled or disabled, or the interval
+   * changes. On the server it doesn't poll: the page shows one fetch, and
+   * polling starts once the browser takes over. See
+   * {@link RefetchIntervalValue}.
    */
   refetchInterval?: RefetchIntervalValue<TData, TError>
   /**
@@ -557,8 +583,8 @@ export type QueryOptions<
    * holds: `true` refetches stale data (see `staleTime`), `'always'` fresh
    * data too, `false` never. Default `true`. It doesn't decide for a query
    * with no data: that one loads, unless its fetch failed (see
-   * `retryOnMount`). Only the start counts: after a key switch, or once
-   * `enabled` turns `true`, stale data is refetched whatever this says. A
+   * `retryOnMount`). Only the start counts: after a key switch, or once the
+   * options turn `enabled` on, stale data is refetched whatever this says. A
    * function is asked when the component starts. See {@link RefetchOnValue}.
    */
   refetchOnMount?: RefetchOnValue<TData, TError>
@@ -599,8 +625,17 @@ export type QueryOptions<
    * {@link StructuralSharingValue}.
    */
   structuralSharing?: StructuralSharingValue<NoInfer<TData>>
-  /** Set `false` to disable fetching (e.g. until a dependency is ready). */
-  enabled?: boolean
+  /**
+   * Whether the query fetches on its own: when a component starts showing
+   * it, on a key switch, on an invalidation or `refetchQueries()`, on focus
+   * or reconnect, and by polling. Default `true`. Options that turn it `true`
+   * fetch stale data, and `refetch()` fetches whatever it says. A function
+   * is asked at each of these and when the options change, with the query as
+   * it is then, so the query can hold itself back by its own state, such as
+   * a failure that stays until the user retries. Its answer turning `true`
+   * fetches nothing by itself. See {@link QueryBooleanOption}.
+   */
+  enabled?: QueryBooleanOption<TData, TError, TQueryKey>
   /**
    * What the app's cache callbacks need to know about the query, such as the
    * message to show when it fails (see {@link withQueryCache}). The library
@@ -749,9 +784,10 @@ export type QueryResult<TData, TError = Error> = {
   isPlaceholderData: Signal<boolean>
   /**
    * Whether this component's options leave the query enabled: its `enabled`
-   * isn't `false`. A disabled query fetches nothing on its own, so with no
-   * data it stays `'pending'` until a fetch made some other way lands: by
-   * `refetch()`, or by another component that shows the key.
+   * isn't `false`, nor a function that says no for the query as it is now.
+   * A disabled query fetches nothing on its own, so with no data it stays
+   * `'pending'` until a fetch made some other way lands: by `refetch()`, or
+   * by another component that shows the key.
    */
   isEnabled: Signal<boolean>
   /**

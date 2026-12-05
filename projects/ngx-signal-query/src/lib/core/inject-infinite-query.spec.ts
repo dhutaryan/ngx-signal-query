@@ -34,6 +34,7 @@ import { injectInfiniteQuery } from './inject-infinite-query'
 import { keepPreviousData } from './keep-previous-data'
 import { provideQueryClient } from './provider'
 import { QueryClient } from './query-client'
+import type { QuerySnapshot } from './types'
 import { type Deferred, deferred } from './utils'
 
 // Mounts injectInfiniteQuery in a host component, as mountHost() mounts
@@ -128,6 +129,30 @@ describe('injectInfiniteQuery', () => {
 
       expect(api.sent).toEqual([0])
       expect(result.data()?.pageParams).toEqual([0])
+    })
+
+    it('asks an enabled function with the state of the pages, and goes by its answer', () => {
+      const api = server()
+
+      api.failOnce.add(0)
+      client.infiniteQuery(listOptions(api)).catch(() => undefined)
+
+      const enabled = jasmine
+        .createSpy('enabled')
+        .and.callFake(
+          ({ state }: QuerySnapshot<List>) => state.status !== 'error',
+        )
+      const { result } = mount(() => listOptions(api, { enabled }))
+
+      // The first page failed, and the function holds the list back.
+      expect(api.sent).toEqual([0])
+      expect(result.isLoadingError()).toBe(true)
+      expect(enabled).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          queryKey: ['list'],
+          state: client.getQueryState(['list']),
+        }),
+      )
     })
 
     it('fetches the first page of the next key when the key changes, and keeps the pages of the one it left', () => {
