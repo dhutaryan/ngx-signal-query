@@ -60,6 +60,7 @@ export {
   type MutationStateOptions,
   type MutationStatus,
   type PlaceholderDataFunction,
+  type QueryBooleanOption,
   type QueryCacheConfig,
   type QueryCacheNotifyEvent,
   type QueryClientFeature,

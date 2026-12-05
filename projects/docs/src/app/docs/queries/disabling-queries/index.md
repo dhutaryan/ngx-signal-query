@@ -80,6 +80,26 @@ export class ReportComponent {
 
 Useful for anything expensive that shouldn't run unless asked — reports, exports, an "check availability" button.
 
+## Holding a query back by its state
+
+`enabled` also takes a function, which gets the query, its state included, and says whether the query may fetch on its own. Say a report that failed should stay failed until the user retries, rather than be fetched again by whatever comes next, such as focus, an invalidation or a poll:
+
+```ts
+export class ReportComponent {
+  readonly #http = inject(HttpClient)
+
+  protected readonly report = injectQuery(() => ({
+    queryKey: ['report'],
+    queryFn: () => this.#http.get<Report>('/api/report'),
+    enabled: ({ state }) => state.status !== 'error',
+  }))
+}
+```
+
+The function is asked each time the query would fetch on its own: when a component starts showing it, on a key switch, on an invalidation or `refetchQueries()`, on focus or reconnect, and at each poll. Its answer turning `true` fetches nothing by itself: a Retry button that calls `report.refetch()` loads the report once, and the success that turns the answer to `true` doesn't fetch it again. Options that turn it `true` still fetch stale data, as with a boolean. `isEnabled()` follows the answer, and polling stops while it's `false`.
+
+A signal that the function reads doesn't start a fetch when it changes either. A condition that should fetch the moment it holds belongs in the options, outside the function: `enabled: this.ready() ? ({ state }) => state.status !== 'error' : false`.
+
 ## There is no pausing
 
 TanStack Query has a separate notion of a _paused_ query: one that wants to run but can't, because the network is offline (`networkMode`). It shows up as a distinct `fetchStatus` of `'paused'`.

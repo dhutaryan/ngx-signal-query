@@ -11,6 +11,7 @@ import {
   type FetchStatus,
   type QueryKey,
   type QueryResult,
+  type QuerySnapshot,
   type QueryState,
   type QueryStatus,
 } from 'ngx-signal-query'
@@ -478,3 +479,41 @@ injectQuery<Todo, HttpErrorResponse>(() => ({
 }))
 // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
 withDefaultOptions({ queries: { retryOnMount: retryUnlessMissing } })
+
+// enabled
+
+// A function gets the query: its key with the type queryKey has, as queryFn
+// gets it, and its state with the data and error types, read-only like the
+// state refetchInterval's function gets.
+injectQuery(() => ({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+    // @ts-expect-error -- read-only
+    query.state.status = 'error'
+
+    return query.state.status !== 'error'
+  },
+}))
+
+// It gives a boolean, nothing else.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- not a boolean
+  enabled: () => 'yes',
+}))
+
+// A function that reads only the state fits, and so does one written for a
+// state that isn't read-only.
+const unlessFailed = ({ state }: { state: QueryState<Todo[]> }) =>
+  state.status !== 'error'
+
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  enabled: unlessFailed,
+}))

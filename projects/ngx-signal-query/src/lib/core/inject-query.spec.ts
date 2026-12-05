@@ -57,6 +57,7 @@ import type {
   QueryKey,
   QueryOptions,
   QueryResult,
+  QuerySnapshot,
 } from './types'
 import { type Deferred, deferred } from './utils'
 
@@ -276,6 +277,27 @@ describe('injectQuery', () => {
     TestBed.resetTestingModule()
     TestBed.configureTestingModule({ providers })
     client = TestBed.inject(QueryClient)
+  }
+
+  // Puts data under `key`, as an earlier visit or a prefetch leaves it.
+  function cache(key: QueryKey = ['todos']): void {
+    client.setQueryData(key, 'cached')
+  }
+
+  // Fails a fetch of `key`, as a prefetch that fails leaves the query: in
+  // 'error', with the data it had, if any.
+  function failFetch(key: QueryKey = ['todos']): void {
+    client
+      .query({
+        queryKey: key,
+        queryFn: () => throwError(() => new Error('down')),
+      })
+      .catch(() => undefined)
+  }
+
+  // A queryFn that answers each request at once.
+  function answers(): jasmine.Spy<() => Observable<string>> {
+    return jasmine.createSpy('queryFn').and.returnValue(of('fresh'))
   }
 
   it('resolves a synchronous queryFn to success', () => {
@@ -724,6 +746,401 @@ describe('injectQuery', () => {
 
       expect(queryFn).toHaveBeenCalledTimes(1)
       expect(result.data()).toBe(1)
+    })
+
+    // A function is asked at each moment the query would fetch on its own,
+    // with the query as it is then. Its answer turning true fetches nothing
+    // by itself.
+    describe('as a function of the query', () => {
+      // A query that failed stays failed until the user retries.
+      const unlessFailed = ({ state }: QuerySnapshot): boolean =>
+        state.status !== 'error'
+
+      it("doesn't fetch a query that failed, with data or without, when a component starts showing it", () => {
+        cache(['todos', 'old'])
+        failFetch(['todos', 'old'])
+        failFetch(['todos', 'new'])
+
+        const queryFn = answers()
+        const old = mount(() => ({
+          queryKey: ['todos', 'old'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+        const created = mount(() => ({
+          queryKey: ['todos', 'new'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        expect(queryFn).not.toHaveBeenCalled()
+        expect(old.result.data()).toBe('cached')
+        expect(old.result.isRefetchError()).toBe(true)
+        expect(old.result.isEnabled()).toBe(false)
+        expect(created.result.isLoadingError()).toBe(true)
+        expect(created.result.isEnabled()).toBe(false)
+      })
+
+      it("doesn't fetch a failed key that a key switch comes back to", () => {
+        const queryFn = jasmine
+          .createSpy('queryFn')
+          .and.callFake((id: number) =>
+            id === 1 ? throwError(() => new Error('down')) : of(`todo ${id}`),
+          )
+        const { fixture, result, value } = mount(
+          (id) => ({
+            queryKey: ['todo', id()],
+            queryFn: () => queryFn(id()),
+            retry: false,
+            enabled: unlessFailed,
+          }),
+          1,
+        )
+
+        // Todo 1 is new, so the function lets it load, and it fails.
+        expect(result.isError()).toBe(true)
+
+        value.set(2)
+        fixture.detectChanges()
+        value.set(1)
+        fixture.detectChanges()
+
+        expect(queryFn.calls.allArgs()).toEqual([[1], [2]])
+        expect(result.isError()).toBe(true)
+      })
+
+      it("doesn't refetch on an invalidation while the function says no, and does once it says yes", () => {
+        cache()
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        void client.invalidateQueries({ queryKey: ['todos'] })
+        fixture.detectChanges()
+
+        expect(queryFn).not.toHaveBeenCalled()
+
+        // The user retries, and the list loads.
+        void result.refetch()
+        fixture.detectChanges()
+        void client.invalidateQueries({ queryKey: ['todos'] })
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      })
+
+      it("doesn't refetch on focus while the function says no, and does once it says yes", () => {
+        cache()
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).not.toHaveBeenCalled()
+
+        void result.refetch()
+        fixture.detectChanges()
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      })
+
+      it("doesn't refetch on reconnect while the function says no, and does once it says yes", () => {
+        cache()
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(queryFn).not.toHaveBeenCalled()
+
+        void result.refetch()
+        fixture.detectChanges()
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      })
+
+      it('stops polling while the function says no, and polls again once a refetch() lands', fakeAsync(() => {
+        let calls = 0
+        const queryFn = jasmine
+          .createSpy('queryFn')
+          .and.callFake(() =>
+            ++calls === 2
+              ? throwError(() => new Error('down'))
+              : of(`v${calls}`),
+          )
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          retry: false,
+          refetchInterval: 100,
+          enabled: unlessFailed,
+        }))
+
+        // The first load lands, and the first poll fails.
+        elapse(100, fixture)
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+        expect(result.isError()).toBe(true)
+
+        elapse(300, fixture)
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+
+        void result.refetch()
+        fixture.detectChanges()
+        elapse(100, fixture)
+
+        // The refetch, and a poll 100 ms after it landed.
+        expect(queryFn).toHaveBeenCalledTimes(4)
+
+        fixture.destroy()
+      }))
+
+      it('asks the function with the query that the component shows: its key and its hash, its state, and the meta of its latest fetch', () => {
+        client
+          .query({
+            queryKey: ['todos'],
+            queryFn: () => throwError(() => new Error('down')),
+            meta: { source: 'prefetch' },
+          })
+          .catch(() => undefined)
+
+        const enabled = jasmine.createSpy('enabled').and.returnValue(false)
+
+        mount(() => ({ queryKey: ['todos'], queryFn: answers(), enabled }))
+
+        expect(enabled).toHaveBeenCalledWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
+          state: client.getQueryState(['todos']),
+          meta: { source: 'prefetch' },
+        })
+      })
+
+      it("follows the answer in isEnabled(), and fetches nothing when the query's state turns it to yes", () => {
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        expect(result.isEnabled()).toBe(false)
+
+        // Data written over the failed query: it isn't failed any more, and
+        // the data is stale at once.
+        client.setQueryData(['todos'], 'written')
+        fixture.detectChanges()
+
+        expect(result.isEnabled()).toBe(true)
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      // Were the function tracked like the signals that the options read,
+      // the success would turn it to yes, and the data, stale at once, would
+      // be fetched again.
+      it('fetches on refetch() while the function says no, and sends no second request once that lands', () => {
+        cache()
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: unlessFailed,
+        }))
+
+        void result.refetch()
+        fixture.detectChanges()
+
+        expect(result.isSuccess()).toBe(true)
+        expect(result.isEnabled()).toBe(true)
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it('fetches stale data once a change of the options turns the answer to yes', () => {
+        cache()
+
+        const ready = signal(false)
+        const queryFn = answers()
+        const { fixture } = mount(() => {
+          const isReady = ready()
+
+          return {
+            queryKey: ['todos'],
+            queryFn,
+            enabled: ({ state }) => isReady && state.status !== 'error',
+          }
+        })
+
+        expect(queryFn).not.toHaveBeenCalled()
+
+        ready.set(true)
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it('fetches stale data once options that gave false give a function that lets the query fetch', () => {
+        cache()
+
+        const ready = signal(false)
+        const queryFn = answers()
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: ready() ? unlessFailed : false,
+        }))
+
+        expect(queryFn).not.toHaveBeenCalled()
+
+        ready.set(true)
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it("doesn't fetch when the options change after the query's state turned the answer to yes", () => {
+        failFetch()
+
+        const revision = signal(0)
+        const queryFn = answers()
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          meta: { revision: revision() },
+          // A new function each time the options change, which says what
+          // the one before says.
+          enabled: ({ state }) => state.status !== 'error',
+        }))
+
+        client.setQueryData(['todos'], 'written')
+        fixture.detectChanges()
+        revision.set(1)
+        fixture.detectChanges()
+
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      it('follows a signal that the function reads in isEnabled(), while its turn to yes fetches nothing until something asks, such as an invalidation', () => {
+        cache()
+
+        const allowed = signal(false)
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          enabled: () => allowed(),
+        }))
+
+        expect(result.isEnabled()).toBe(false)
+
+        allowed.set(true)
+        fixture.detectChanges()
+
+        expect(result.isEnabled()).toBe(true)
+        expect(queryFn).not.toHaveBeenCalled()
+
+        void client.invalidateQueries({ queryKey: ['todos'] })
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it("counts a function that throws as one that says no, so an invalidation still refetches the other queries, and doesn't throw", () => {
+        let broken = false
+        const own = answers()
+        const other = answers()
+
+        mount(() => ({
+          queryKey: ['todos', 1],
+          queryFn: own,
+          enabled: () => {
+            if (broken) throw new Error('bug')
+
+            return true
+          },
+        }))
+        mount(() => ({ queryKey: ['todos', 2], queryFn: other }))
+        // A bug that shows only later, such as once the data it reads is gone.
+        broken = true
+
+        expect(() => {
+          void client.invalidateQueries({ queryKey: ['todos'] })
+        }).not.toThrow()
+        expect(own).toHaveBeenCalledTimes(1)
+        expect(other).toHaveBeenCalledTimes(2)
+      })
+
+      it('goes by the entry that brings a removed key back, with isEnabled() and polling following its state', fakeAsync(() => {
+        failFetch()
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: Infinity,
+          refetchInterval: 100,
+          enabled: unlessFailed,
+        }))
+
+        expect(result.isEnabled()).toBe(false)
+
+        // The failed query goes, and a write brings the key back while the
+        // options stay as they are: the component moves to the new entry.
+        client.removeQueries({ queryKey: ['todos'] })
+        client.setQueryData(['todos'], 'written')
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('written')
+        expect(result.isEnabled()).toBe(true)
+
+        elapse(100, fixture)
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+
+        fixture.destroy()
+      }))
+
+      // As TanStack does: only false holds the query back. Code without
+      // strict null checks may give undefined where the types say boolean.
+      it('lets the query fetch on any answer but false, so isEnabled() stays a boolean', () => {
+        const queryFn = answers()
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          // What `() => this.user?.active` gives while there's no user.
+          enabled: () => undefined as unknown as boolean,
+        }))
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+        expect(result.isEnabled()).toBe(true)
+      })
     })
   })
 
@@ -6803,27 +7220,6 @@ describe('injectQuery', () => {
   })
 
   describe('refetchOnMount and retryOnMount', () => {
-    // Puts data under `key`, as an earlier visit or a prefetch leaves it.
-    function cache(key: QueryKey = ['todos']): void {
-      client.setQueryData(key, 'cached')
-    }
-
-    // Fails a fetch of `key`, as a prefetch that fails leaves the query: in
-    // 'error', with the data it had, if any.
-    function failFetch(key: QueryKey = ['todos']): void {
-      client
-        .query({
-          queryKey: key,
-          queryFn: () => throwError(() => new Error('down')),
-        })
-        .catch(() => undefined)
-    }
-
-    // A queryFn that answers each request at once.
-    function answers(): jasmine.Spy<() => Observable<string>> {
-      return jasmine.createSpy('queryFn').and.returnValue(of('fresh'))
-    }
-
     it("loads a query with no data that hasn't failed, whatever refetchOnMount and retryOnMount say: a new one, or one whose first load was cancelled", () => {
       const prefetch = requests<string>()
 

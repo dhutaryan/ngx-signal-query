@@ -6,7 +6,7 @@ Out of the box, a query refetches often, keeps its data for a while after it lea
 
 - a component starts showing its key, even if another one already does;
 - a reactive key switches to a key that's already in the cache;
-- `enabled` turns `true`;
+- the options turn `enabled` on;
 - the user comes back to the tab, or the network comes back; see [Refetching on Focus and Reconnect](/queries/focus-and-reconnect).
 
 The cached data stays on screen while it refetches: `isFetching()` is `true`, `isLoading()` isn't.

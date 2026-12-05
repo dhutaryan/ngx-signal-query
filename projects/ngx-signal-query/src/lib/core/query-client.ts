@@ -688,7 +688,8 @@ export class QueryClient {
    * refetches once, however many times it's asked to meanwhile, unless a
    * retry of that fetch already started after the call. A query with no
    * enabled observer keeps the stale mark and refetches as soon as one
-   * appears, unless that's a component that starts showing it with
+   * appears: a component that switches to its key, turns `enabled` on
+   * through its options, or starts showing it, unless with
    * `refetchOnMount: false`. A fetch of it already in flight still lands, and
    * the query stays marked: an observer that appears meanwhile waits for that
    * fetch, and the query refetches the next time stale data would. Commonly
@@ -713,10 +714,10 @@ export class QueryClient {
       queries.forEach((query) => query.invalidate())
 
       // An inactive query refetches when next observed, since shouldFetch
-      // sees isInvalidated: on a key switch to it, once enabled turns true,
-      // and when a component starts showing it, if its refetchOnMount allows.
-      // A fetch of it already running lands and leaves isInvalidated set (see
-      // Query#invalidate).
+      // sees isInvalidated: on a key switch to it, once the options turn
+      // `enabled` on, and when a component starts showing it, if its
+      // refetchOnMount allows. A fetch of it already running lands and leaves
+      // isInvalidated set (see Query#invalidate).
       return filters?.refetchType === 'none'
         ? Promise.resolve()
         : whenAllSettled(queries.map((query) => query.refetchIfActive()))
