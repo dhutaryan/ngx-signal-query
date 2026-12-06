@@ -30,6 +30,7 @@ import type {
   QueryKey,
   QueryOptions,
   QueryResult,
+  QuerySnapshot,
   QueryState,
   QueryStatus,
 } from './types'
@@ -394,21 +395,24 @@ export function createQueryObserver<
     }
   }
 
+  // q as the functions of `enabled`, `refetchInterval`, `refetchOnMount` and
+  // `retryOnMount` get it (see QuerySnapshot). It reads q's state tracked,
+  // unlike q.snapshot(), so a computed that asks follows the state; a caller
+  // that mustn't depend on it asks untracked.
+  const queryArg = (
+    q: Query<TData, TError, TQueryFnData>,
+  ): QuerySnapshot<TData, TError> => ({ ...q.snapshot(), state: q.state() })
+
   // Whether the `enabled` option lets this observer fetch q right now: only
   // `false` holds it back, whether it's the option itself or the answer of a
-  // function, which goes by q as it is. Like TanStack, anything else lets it
-  // fetch, even an answer that the types rule out, such as an `undefined`
-  // from code without strict null checks. It reads q's state tracked, unlike
-  // q.snapshot(), so a computed that asks follows the state; a caller that
-  // mustn't depend on it asks untracked.
+  // function, which goes by q as it is (see queryArg). Like TanStack,
+  // anything else lets it fetch, even an answer that the types rule out, such
+  // as an `undefined` from code without strict null checks.
   const enables = (
     option: QueryBooleanOption<TData, TError> | undefined,
     q: Query<TData, TError, TQueryFnData>,
   ): boolean => {
-    const answer =
-      typeof option === 'function'
-        ? option({ ...q.snapshot(), state: q.state() })
-        : option
+    const answer = typeof option === 'function' ? option(queryArg(q)) : option
 
     return answer !== false
   }
@@ -552,7 +556,7 @@ export function createQueryObserver<
   // Whether a component that starts showing q fetches it (TanStack's
   // shouldFetchOnMount): a query with data goes by refetchOnMount, one that
   // failed with no data by retryOnMount, and any other query, such as a new
-  // one, loads. A function gets q's state, like refetchInterval's does.
+  // one, loads. A function gets q (see queryArg).
   const fetchesOnStart = (
     q: Query<TData, TError, TQueryFnData>,
     {
@@ -566,7 +570,7 @@ export function createQueryObserver<
     if (state.data !== undefined) {
       const refetch =
         typeof refetchOnMount === 'function'
-          ? refetchOnMount({ state })
+          ? refetchOnMount(queryArg(q))
           : refetchOnMount
 
       return (
@@ -578,7 +582,7 @@ export function createQueryObserver<
 
     const retry =
       typeof retryOnMount === 'function'
-        ? retryOnMount({ state })
+        ? retryOnMount(queryArg(q))
         : retryOnMount
 
     return retry !== false
@@ -652,14 +656,15 @@ export function createQueryObserver<
 
   // The polling interval this observer asks for, or false for none. Memoized,
   // so the polling effect wakes only when the value changes. The function form
-  // is resolved against the query's state, so it is re-resolved on every
-  // update of it, and a switch to false stops polling. 0 means no polling, and
-  // so does a value no timer can hold: the timer would fire over and over.
+  // is resolved against the query (see queryArg), so it is re-resolved on
+  // every update of its state, and a switch to false stops polling. 0 means
+  // no polling, and so does a value no timer can hold: the timer would fire
+  // over and over.
   const interval = computed(() => {
     const { refetchInterval } = defaultedOptions()
     const value =
       typeof refetchInterval === 'function'
-        ? refetchInterval({ state: query().state() })
+        ? refetchInterval(queryArg(query()))
         : refetchInterval
 
     return isValidTimeout(value) && value > 0 ? value : false

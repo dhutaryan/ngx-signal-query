@@ -235,14 +235,15 @@ showAny(seeded)
 
 // refetchOnMount and retryOnMount
 
-// Their functions get the state of the pages.
+// Their functions get the query of the pages, with the key's type.
 injectInfiniteQuery(() => ({
-  queryKey: ['todos', 'infinite'],
+  queryKey: ['todos', filter()] as const,
   queryFn: ({ pageParam }) =>
     http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
   initialPageParam: 0,
   getNextPageParam: (lastPage) => lastPage.nextCursor,
-  refetchOnMount: ({ state }) => {
+  refetchOnMount: ({ queryKey, state }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todos', string]>()
     expectTypeOf(state.data).toEqualTypeOf<
       InfiniteData<TodoPage, number> | undefined
     >()

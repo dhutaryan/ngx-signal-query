@@ -65,7 +65,7 @@ Everything else can change as often as it likes. Say the key takes one field of 
 
 ## Computing the interval
 
-Pass a function instead of a number. It gets the query's current state and returns the interval in ms, or `false` to stop polling:
+Pass a function instead of a number. It gets the query, its current state included, and returns the interval in ms, or `false` to stop polling:
 
 ```ts
 export class JobComponent {
@@ -108,5 +108,5 @@ export class PricesComponent {
 ## A note if you're coming from TanStack Query
 
 - **Its code, not its docs.** TanStack's [polling guide](https://tanstack.com/query/latest/docs/framework/react/guides/polling) says a query refetches "every N ms" and that each component's timer fires on its own. Its code restarts the timer on every update of the query, which is what this page describes, and this library does the same. One difference: here only new data pushes the next poll back, a failed request doesn't. So while requests fail, polling keeps its schedule, where TanStack waits a full interval after each failure.
-- **The function form** receives `{ state }` rather than the `Query` object, so code that reads `query.state` reads the same in both: the state has TanStack Query's field names, such as `dataUpdatedAt` and `fetchFailureCount`.
+- **The function form** receives a snapshot of the query rather than the `Query` object: its `queryKey`, `queryHash`, `state` and `meta`. So code that reads `query.state` or `query.queryKey` reads the same in both, and the state has TanStack Query's field names, such as `dataUpdatedAt` and `fetchFailureCount`.
 - **Out-of-range values.** TanStack skips `Infinity` and negative intervals as well, but not values over 2³¹−1 ms.

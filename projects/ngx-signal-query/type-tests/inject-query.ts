@@ -9,11 +9,15 @@ import {
   withDefaultOptions,
   type DefinedQueryResult,
   type FetchStatus,
+  type QueryBooleanOption,
   type QueryKey,
   type QueryResult,
   type QuerySnapshot,
   type QueryState,
   type QueryStatus,
+  type RefetchIntervalValue,
+  type RefetchOnValue,
+  type RetryOnMountValue,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -407,6 +411,28 @@ injectQuery(() => ({
   refetchInterval: pollUntilFailed,
 }))
 
+// It gets the whole query, like enabled's function: its key too, with the
+// type queryKey has, as queryFn gets it.
+injectQuery(() => ({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchInterval: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+
+    return query.state.data?.done ? false : 5_000
+  },
+}))
+
+// It gives a number of ms or false, nothing else.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- a number, false or undefined
+  refetchInterval: () => true,
+}))
+
 // refetchOnMount and retryOnMount
 
 // Both take a value...
@@ -436,6 +462,26 @@ injectQuery(() => ({
   },
 }))
 
+// Both get the whole query too, its key with the type queryKey has.
+injectQuery(() => ({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchOnMount: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+
+    return !query.state.data?.done
+  },
+  retryOnMount: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+
+    return query.queryKey[1] > 0
+  },
+}))
+
 // 'always' is refetchOnMount's alone, and a function gives only what the
 // value can be.
 injectQuery(() => ({
@@ -450,6 +496,11 @@ injectQuery(() => ({
   // @ts-expect-error -- true, false or 'always'
   refetchOnMount: () => 'never',
 }))
+
+// RetryOnMountValue, deprecated, is the type retryOnMount has now.
+expectTypeOf<RetryOnMountValue<Todo, Error>>().toEqualTypeOf<
+  QueryBooleanOption<Todo, Error>
+>()
 
 // withDefaultOptions takes both, a function getting any query's state...
 withDefaultOptions({
@@ -479,6 +530,41 @@ injectQuery<Todo, HttpErrorResponse>(() => ({
 }))
 // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
 withDefaultOptions({ queries: { retryOnMount: retryUnlessMissing } })
+
+// The same goes for one that takes the whole query.
+const unlessMissing = (query: QuerySnapshot<Todo, HttpErrorResponse>) =>
+  query.state.error?.status !== 404
+
+withDefaultOptions({
+  queries: {
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    refetchOnMount: unlessMissing,
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    retryOnMount: unlessMissing,
+  },
+})
+
+// A default function gets any query, with any key: a default can treat some
+// keys differently.
+withDefaultOptions({
+  queries: {
+    refetchOnMount: (query) => {
+      expectTypeOf(query).toEqualTypeOf<
+        QuerySnapshot<unknown, unknown, QueryKey>
+      >()
+
+      // Settings don't change while the app runs.
+      return query.queryKey[0] !== 'settings'
+    },
+    retryOnMount: (query) => {
+      expectTypeOf(query).toEqualTypeOf<
+        QuerySnapshot<unknown, unknown, QueryKey>
+      >()
+
+      return query.state.errorUpdateCount < 3
+    },
+  },
+})
 
 // enabled
 
@@ -516,4 +602,44 @@ injectQuery(() => ({
   queryKey: ['todos'],
   queryFn: () => http.get<Todo[]>('/api/todos'),
   enabled: unlessFailed,
+}))
+
+// The data and key types
+
+// A function written for any query leaves the data type to queryFn...
+const pollUnlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
+  state.status === 'error' ? false : 5_000
+const unlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
+  state.status !== 'error'
+
+const withHelpers = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchInterval: pollUnlessAnyFailed,
+  refetchOnMount: unlessAnyFailed,
+  retryOnMount: unlessAnyFailed,
+  enabled: unlessAnyFailed,
+}))
+
+expectTypeOf(withHelpers.data()).toEqualTypeOf<Todo[] | undefined>()
+
+// ...and one typed with these types leaves the key type to queryKey.
+const pollTodo: RefetchIntervalValue<Todo, Error> = ({ state }) =>
+  state.data?.done ? false : 5_000
+const refetchTodo: RefetchOnValue<Todo, Error> = ({ state }) =>
+  !state.data?.done
+const retryTodo: QueryBooleanOption<Todo, Error> = ({ state }) =>
+  state.errorUpdateCount < 3
+
+injectQuery(() => ({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todo', number]>()
+
+    return http.get<Todo>(`/api/todos/${queryKey[1]}`)
+  },
+  refetchInterval: pollTodo,
+  refetchOnMount: refetchTodo,
+  retryOnMount: retryTodo,
+  enabled: retryTodo,
 }))

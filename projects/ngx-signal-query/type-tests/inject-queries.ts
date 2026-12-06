@@ -80,6 +80,20 @@ injectQueries(() => ({
   ],
 }))
 
+// A definition whose functions read its typed key, refetchInterval's too,
+// fits as an entry, like one with an enabled function (see below).
+const polledTodo = (id: number) =>
+  queryOptions({
+    queryKey: ['todo', id] as const,
+    queryFn: ({ queryKey: [, todoId] }) =>
+      http.get<Todo>(`/api/todos/${todoId}`),
+    refetchInterval: ({ queryKey: [, todoId] }) => (todoId > 0 ? 5_000 : false),
+    refetchOnMount: ({ queryKey: [, todoId] }) => todoId > 0,
+    retryOnMount: ({ queryKey: [, todoId] }) => todoId > 0,
+  })
+
+injectQueries(() => ({ queries: [polledTodo(1), polledTodo(2)] }))
+
 // enabled
 
 // An entry's function gets its query, typed by the entry's data, and a

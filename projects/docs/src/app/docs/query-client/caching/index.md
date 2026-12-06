@@ -55,7 +55,7 @@ protected readonly todo = injectQuery(() => ({
 
 `retryOnMount` decides for a query that failed with no data: `true`, the default, tries again, and `false` leaves the error up until something else fetches the query, such as `refetch()`, an invalidation or the user coming back to the tab. A query with no data that hasn't failed loads whatever the two say.
 
-Both also take a function of the query's state, asked when the component starts, and both can be set in [Default Options](/query-client/default-options).
+Both also take a function of the query, its key and state included, asked when the component starts, and both can be set in [Default Options](/query-client/default-options).
 
 ## `gcTime` — retention
 

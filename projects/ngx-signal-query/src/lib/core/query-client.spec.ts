@@ -133,7 +133,7 @@ describe('QueryClient', () => {
       expect(defaulted.refetchOnWindowFocus).toBe('always')
       expect(defaulted.refetchOnReconnect).toBe(false)
       expect(defaulted.refetchOnMount).toBe('always')
-      // A function is asked later, with the query's state.
+      // A function is asked later, with the query.
       expect(defaulted.retryOnMount).toBe(retryOnMount)
       expect(defaulted.refetchIntervalInBackground).toBe(true)
     })
