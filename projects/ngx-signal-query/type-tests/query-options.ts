@@ -240,6 +240,33 @@ expectTypeOf(injectQuery(() => todoList).data()).toEqualTypeOf<
   Todo[] | undefined
 >()
 
+// The functions of refetchInterval, refetchOnMount and retryOnMount get the
+// query with the definition's key type, like enabled's.
+const polledTodo = queryOptions({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchInterval: ({ queryKey, state }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todo', number]>()
+    expectTypeOf(state.data).toEqualTypeOf<Todo | undefined>()
+
+    return state.data?.done ? false : 5_000
+  },
+  refetchOnMount: ({ queryKey }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todo', number]>()
+
+    return true
+  },
+  retryOnMount: ({ queryKey }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todo', number]>()
+
+    return true
+  },
+})
+
+expectTypeOf(injectQuery(() => polledTodo).data()).toEqualTypeOf<
+  Todo | undefined
+>()
+
 // enabled
 
 // A definition's function gets the query with the definition's key and data

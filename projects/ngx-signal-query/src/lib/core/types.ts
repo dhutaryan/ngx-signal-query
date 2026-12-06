@@ -211,11 +211,9 @@ export type FetchMeta = {
 }
 
 /**
- * A query's state, as {@link QueryClient.getQueryState}, a cache callback
- * (see {@link withQueryCache}), a cache event (see
- * {@link QueryClient.queryEvents}) and a `refetchInterval` function get it.
- * Its fields have TanStack Query's names; four older names stay, deprecated,
- * until 2.0.
+ * A query's state, as {@link QueryClient.getQueryState} gives it and a
+ * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names;
+ * four older names stay, deprecated, until 2.0.
  */
 export interface QueryState<TData, TError = Error> {
   /** Last successfully resolved data, or `undefined` before the first success. */
@@ -309,12 +307,12 @@ export interface QueryState<TData, TError = Error> {
 
 /**
  * A query, as a cache callback (see {@link withQueryCache}), a cache event
- * (see {@link QueryClient.queryEvents}) or an `enabled` function (see
- * {@link QueryBooleanOption}) gets it: its key and the key's hash, its
- * state, and the `meta` of the options that its latest fetch ran with. A
- * callback gets it as the fetch left it, an event as the change left it, an
- * `enabled` function as it is when asked, and what happens to the query
- * afterwards doesn't change it.
+ * (see {@link QueryClient.queryEvents}) and the functions of `enabled`,
+ * `refetchInterval`, `refetchOnMount` and `retryOnMount` get it: its key and
+ * the key's hash, its state, and the `meta` of the options that its latest
+ * fetch ran with. A callback gets it as the fetch left it, an event as the
+ * change left it, such a function as it is when asked, and what happens to
+ * the query afterwards doesn't change it.
  */
 export type QuerySnapshot<
   TData = unknown,
@@ -327,7 +325,7 @@ export type QuerySnapshot<
   readonly queryHash: string
   /**
    * The query's state: for a callback, once the fetch ended, its outcome
-   * included; for an event, right after the change; for an `enabled`
+   * included; for an event, right after the change; for an option's
    * function, when it's asked.
    */
   readonly state: Readonly<QueryState<TData, TError>>
@@ -372,8 +370,9 @@ export type PlaceholderDataFunction<TData> = (
 ) => TData | undefined
 
 /**
- * Polling interval in ms, `false` to disable, or a function of the current
- * query snapshot returning the next interval (e.g. stop polling on error).
+ * Polling interval in ms, `false` to disable, or a function that gets the
+ * query (see {@link QuerySnapshot}) and returns the next interval (e.g. stop
+ * polling on error).
  *
  * Each poll comes this many ms after the query's last update, a response or a
  * cache write, so a fetch made for any other reason pushes it back. `0` means
@@ -381,39 +380,50 @@ export type PlaceholderDataFunction<TData> = (
  * number, or more than 2³¹−1 ms. The function runs again on every update of
  * the query, and the signals it reads are tracked.
  */
-export type RefetchIntervalValue<TData, TError> =
+export type RefetchIntervalValue<
+  TData,
+  TError,
+  TQueryKey extends QueryKey = QueryKey,
+> =
   | number
   | false
-  | ((query: {
-      state: Readonly<QueryState<TData, TError>>
-    }) => number | false | undefined)
+  | {
+      // Declared as a method, with NoInfer: see QueryBooleanOption.
+      option(
+        query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
+      ): number | false | undefined
+    }['option']
 
 /**
  * Whether a query refetches when a component starts showing it (see
  * `refetchOnMount`): `true` refetches stale data (see `staleTime`), `'always'`
- * fresh data too, `false` never. A function gets the query's state and gives
- * one of these.
+ * fresh data too, `false` never. A function gets the query (see
+ * {@link QuerySnapshot}) and gives one of these.
  */
-export type RefetchOnValue<TData, TError> =
+export type RefetchOnValue<
+  TData,
+  TError,
+  TQueryKey extends QueryKey = QueryKey,
+> =
   | boolean
   | 'always'
-  | ((query: {
-      state: Readonly<QueryState<TData, TError>>
-    }) => boolean | 'always')
+  | {
+      // Declared as a method, with NoInfer: see QueryBooleanOption.
+      option(
+        query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
+      ): boolean | 'always'
+    }['option']
 
 /**
- * Whether a query that failed with no data is fetched again when a component
- * starts showing it: `true` or `false`, or a function that gets the query's
- * state and gives one of these.
+ * @deprecated Use {@link QueryBooleanOption}, the type of `retryOnMount`;
+ * this name goes in 2.0.
  */
-export type RetryOnMountValue<TData, TError> =
-  | boolean
-  | ((query: { state: Readonly<QueryState<TData, TError>> }) => boolean)
+export type RetryOnMountValue<TData, TError> = QueryBooleanOption<TData, TError>
 
 /**
- * An option that's on or off for a query, such as `enabled`: `true` or
- * `false`, or a function that gets the query (see {@link QuerySnapshot}) and
- * gives one of these.
+ * An option that's on or off for a query, such as `enabled` or
+ * `retryOnMount`: `true` or `false`, or a function that gets the query (see
+ * {@link QuerySnapshot}) and gives one of these.
  */
 export type QueryBooleanOption<
   TData,
@@ -424,8 +434,13 @@ export type QueryBooleanOption<
   | {
       // Declared as a method, whose parameter is checked both ways, like
       // QueryFunction: a definition whose key has a narrower type still fits
-      // where any key is expected, such as an entry of injectQueries.
-      option(query: QuerySnapshot<TData, TError, TQueryKey>): boolean
+      // where any key is expected, such as an entry of injectQueries. A
+      // method's parameter takes part in inference, though: NoInfer leaves
+      // the data and key types to queryFn and queryKey, so a function written
+      // for any query doesn't widen them.
+      option(
+        query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
+      ): boolean
     }['option']
 
 /**
@@ -554,7 +569,7 @@ export type QueryOptions<
    * polling starts once the browser takes over. See
    * {@link RefetchIntervalValue}.
    */
-  refetchInterval?: RefetchIntervalValue<TData, TError>
+  refetchInterval?: RefetchIntervalValue<TData, TError, TQueryKey>
   /**
    * Whether the query keeps polling while the page is hidden: the user is on
    * another tab, or the window is minimized. Default `false`: no poll goes out
@@ -587,16 +602,17 @@ export type QueryOptions<
    * options turn `enabled` on, stale data is refetched whatever this says. A
    * function is asked when the component starts. See {@link RefetchOnValue}.
    */
-  refetchOnMount?: RefetchOnValue<TData, TError>
+  refetchOnMount?: RefetchOnValue<TData, TError, TQueryKey>
   /**
    * Whether a component that starts showing the query fetches it again if it
    * failed with no data: `true` does, and shows the loading state, or
    * `placeholderData`, meanwhile; `false` leaves the error up until something
    * else fetches the query, such as `refetch()`, an invalidation or the user
    * coming back to the tab. Default `true`. A query with data goes by
-   * `refetchOnMount` instead. See {@link RetryOnMountValue}.
+   * `refetchOnMount` instead. A function is asked when the component starts.
+   * See {@link QueryBooleanOption}.
    */
-  retryOnMount?: RetryOnMountValue<TData, TError>
+  retryOnMount?: QueryBooleanOption<TData, TError, TQueryKey>
   /**
    * Seed data to render immediately (treated as already-resolved). It seeds a
    * query that has no data yet: a new one, or one whose fetch failed before it
@@ -696,7 +712,7 @@ export type DefaultedQueryOptions<
   refetchOnWindowFocus: boolean | 'always'
   refetchOnReconnect: boolean | 'always'
   refetchOnMount: RefetchOnValue<TData, TError>
-  retryOnMount: RetryOnMountValue<TData, TError>
+  retryOnMount: QueryBooleanOption<TData, TError>
   refetchIntervalInBackground: boolean
 }
 
@@ -1022,16 +1038,23 @@ export interface DefaultQueryOptions {
   refetchOnWindowFocus?: boolean | 'always'
   /** Whether queries refetch when the network comes back. Defaults to `true`. */
   refetchOnReconnect?: boolean | 'always'
+  // Plain function types, unlike the method that RefetchOnValue and
+  // QueryBooleanOption declare for narrower keys, which a default never has:
+  // a default serves every query, so a function written for one query's data
+  // or error type mustn't fit here.
   /**
    * Whether queries refetch the data they hold when a component starts
    * showing them. Defaults to `true`.
    */
-  refetchOnMount?: RefetchOnValue<unknown, unknown>
+  refetchOnMount?:
+    | boolean
+    | 'always'
+    | ((query: QuerySnapshot) => boolean | 'always')
   /**
    * Whether queries that failed with no data are fetched again when a
    * component starts showing them. Defaults to `true`.
    */
-  retryOnMount?: RetryOnMountValue<unknown, unknown>
+  retryOnMount?: boolean | ((query: QuerySnapshot) => boolean)
   /** Whether queries keep polling while the page is hidden. Defaults to `false`. */
   refetchIntervalInBackground?: boolean
 }

@@ -55,6 +55,7 @@ import type {
   DefaultQueryOptions,
   QueryFunctionContext,
   QueryKey,
+  QueryMeta,
   QueryOptions,
   QueryResult,
   QuerySnapshot,
@@ -285,12 +286,13 @@ describe('injectQuery', () => {
   }
 
   // Fails a fetch of `key`, as a prefetch that fails leaves the query: in
-  // 'error', with the data it had, if any.
-  function failFetch(key: QueryKey = ['todos']): void {
+  // 'error', with the data it had, if any, and the `meta` of the fetch.
+  function failFetch(key: QueryKey = ['todos'], meta?: QueryMeta): void {
     client
       .query({
         queryKey: key,
         queryFn: () => throwError(() => new Error('down')),
+        meta,
       })
       .catch(() => undefined)
   }
@@ -920,13 +922,7 @@ describe('injectQuery', () => {
       }))
 
       it('asks the function with the query that the component shows: its key and its hash, its state, and the meta of its latest fetch', () => {
-        client
-          .query({
-            queryKey: ['todos'],
-            queryFn: () => throwError(() => new Error('down')),
-            meta: { source: 'prefetch' },
-          })
-          .catch(() => undefined)
+        failFetch(['todos'], { source: 'prefetch' })
 
         const enabled = jasmine.createSpy('enabled').and.returnValue(false)
 
@@ -5875,22 +5871,76 @@ describe('injectQuery', () => {
       flush()
     }))
 
-    it('hands the interval function the state that getQueryState() reads', fakeAsync(() => {
-      const same: boolean[] = []
-      const { fixture } = mount(() => ({
+    it('hands the interval function the query: its key and its hash, the state that getQueryState() reads, and the meta of its latest fetch', fakeAsync(() => {
+      void client.query({
         queryKey: ['p'],
-        queryFn: () => of(1),
-        refetchInterval: ({ state }) => {
+        queryFn: () => of(0),
+        meta: { source: 'prefetch' },
+      })
+
+      const same: boolean[] = []
+      const refetchInterval = jasmine
+        .createSpy('refetchInterval')
+        .and.callFake(({ state }: QuerySnapshot) => {
           same.push(state === client.getQueryState(['p']))
 
           return false
-        },
+        })
+      const { fixture, result } = mount(() => ({
+        queryKey: ['p'],
+        queryFn: () => of(1),
+        // Fresh, so the start doesn't fetch: the prefetch is the latest.
+        staleTime: Infinity,
+        meta: { source: 'component' },
+        refetchInterval,
       }))
 
+      expect(refetchInterval).toHaveBeenCalledWith({
+        queryKey: ['p'],
+        queryHash: '["p"]',
+        state: client.getQueryState(['p']),
+        meta: { source: 'prefetch' },
+      })
+
+      void result.refetch()
       fixture.detectChanges()
 
-      expect(same.length).toBeGreaterThan(0)
+      expect(refetchInterval).toHaveBeenCalledWith({
+        queryKey: ['p'],
+        queryHash: '["p"]',
+        state: client.getQueryState(['p']),
+        meta: { source: 'component' },
+      })
       expect(same.every(Boolean)).toBeTrue()
+
+      fixture.destroy()
+    }))
+
+    it('resolves the interval function against the entry that brings a removed key back', fakeAsync(() => {
+      cache(['p'])
+
+      const queryFn = answers()
+      const { fixture } = mount(() => ({
+        queryKey: ['p'],
+        queryFn,
+        staleTime: Infinity,
+        // Polls only while the data is the written one.
+        refetchInterval: ({ state }) =>
+          state.data === 'written' ? 100 : false,
+      }))
+
+      elapse(200, fixture)
+
+      expect(queryFn).not.toHaveBeenCalled()
+
+      // The query goes, and a write brings the key back while the options
+      // stay as they are: the component moves to the new entry.
+      client.removeQueries({ queryKey: ['p'] })
+      client.setQueryData(['p'], 'written')
+      fixture.detectChanges()
+      elapse(100, fixture)
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
 
       fixture.destroy()
     }))
@@ -7491,8 +7541,12 @@ describe('injectQuery', () => {
     })
 
     describe('as functions', () => {
-      it('asks refetchOnMount with the state of the query when the component starts, and goes by a false answer', () => {
-        cache()
+      it('asks refetchOnMount with the query when the component starts, and goes by a false answer', () => {
+        void client.query({
+          queryKey: ['todos'],
+          queryFn: () => of('cached'),
+          meta: { source: 'prefetch' },
+        })
 
         const queryFn = answers()
         const refetchOnMount = jasmine
@@ -7505,7 +7559,10 @@ describe('injectQuery', () => {
         }))
 
         expect(refetchOnMount).toHaveBeenCalledOnceWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
           state: client.getQueryState(['todos']),
+          meta: { source: 'prefetch' },
         })
         expect(queryFn).not.toHaveBeenCalled()
         expect(result.data()).toBe('cached')
@@ -7558,8 +7615,8 @@ describe('injectQuery', () => {
         expect(retryOnMount).not.toHaveBeenCalled()
       })
 
-      it('asks retryOnMount with the state of the query that failed, and goes by its answer', () => {
-        failFetch()
+      it('asks retryOnMount with the query that failed, and goes by its answer', () => {
+        failFetch(['todos'], { source: 'prefetch' })
 
         const queryFn = answers()
         const retryOnMount = jasmine
@@ -7572,7 +7629,10 @@ describe('injectQuery', () => {
         }))
 
         expect(retryOnMount).toHaveBeenCalledOnceWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
           state: client.getQueryState(['todos']),
+          meta: { source: 'prefetch' },
         })
         expect(queryFn).not.toHaveBeenCalled()
         expect(result.isLoadingError()).toBe(true)

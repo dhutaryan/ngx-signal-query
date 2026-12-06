@@ -46,7 +46,7 @@ type DefaultQueryOptions = {
   refetchOnWindowFocus?: boolean | 'always'
   refetchOnReconnect?: boolean | 'always'
   refetchOnMount?: RefetchOnValue
-  retryOnMount?: RetryOnMountValue
+  retryOnMount?: QueryBooleanOption
   refetchIntervalInBackground?: boolean
 }
 ```
