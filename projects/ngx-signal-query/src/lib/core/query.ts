@@ -543,10 +543,11 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   }
 
   /**
-   * The query as it is now, as the app's callbacks and the cache's
-   * subscribers get it (see QuerySnapshot). It reads the state untracked: a
-   * component starts showing the query from an effect, which mustn't come to
-   * depend on the state that way.
+   * The query as it is now, as the app's callbacks, the cache's subscribers and
+   * the functions of refetchOnWindowFocus and refetchOnReconnect get it (see
+   * QuerySnapshot). It reads the state untracked: a component starts showing
+   * the query from an effect, which mustn't come to depend on the state that
+   * way.
    */
   snapshot(): QuerySnapshot<TData, TError> {
     return {
@@ -623,9 +624,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
 
   /**
    * Refetches the query now that the user is back on the page, if one of its
-   * observers wants that: its refetchOnWindowFocus is 'always', or true while
-   * the data is stale for its staleTime. The first such observer decides
-   * how, as in TanStack.
+   * observers wants that: its refetchOnWindowFocus, or what a function there
+   * gives for the query as it is now (see snapshot), is 'always', or true
+   * while the data is stale for its staleTime. The first such observer
+   * decides how, as in TanStack. What such a function throws, this throws.
    */
   onFocus(): void {
     this.#refetchOn('refetchOnWindowFocus')
@@ -1238,9 +1240,15 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     for (const observer of this.#observers) {
       const options = observer.fetchOptions()
 
-      if (!options || options[option] === false) continue
+      if (!options) continue
 
-      if (options[option] === 'always' || this.shouldFetch(options.staleTime)) {
+      const value = options[option]
+      const answer =
+        typeof value === 'function' ? value(this.snapshot()) : value
+
+      if (answer === false) continue
+
+      if (answer === 'always' || this.shouldFetch(options.staleTime)) {
         this.fetch(options, { by: observer })
 
         return

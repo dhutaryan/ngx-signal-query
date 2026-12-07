@@ -308,11 +308,12 @@ export interface QueryState<TData, TError = Error> {
 /**
  * A query, as a cache callback (see {@link withQueryCache}), a cache event
  * (see {@link QueryClient.queryEvents}) and the functions of `enabled`,
- * `refetchInterval`, `refetchOnMount` and `retryOnMount` get it: its key and
- * the key's hash, its state, and the `meta` of the options that its latest
- * fetch ran with. A callback gets it as the fetch left it, an event as the
- * change left it, such a function as it is when asked, and what happens to
- * the query afterwards doesn't change it.
+ * `refetchInterval`, `refetchOnMount`, `refetchOnWindowFocus`,
+ * `refetchOnReconnect` and `retryOnMount` get it: its key and the key's hash,
+ * its state, and the `meta` of the options that its latest fetch ran with. A
+ * callback gets it as the fetch left it, an event as the change left it, such
+ * a function as it is when asked, and what happens to the query afterwards
+ * doesn't change it.
  */
 export type QuerySnapshot<
   TData = unknown,
@@ -395,10 +396,11 @@ export type RefetchIntervalValue<
     }['option']
 
 /**
- * Whether a query refetches when a component starts showing it (see
- * `refetchOnMount`): `true` refetches stale data (see `staleTime`), `'always'`
- * fresh data too, `false` never. A function gets the query (see
- * {@link QuerySnapshot}) and gives one of these.
+ * Whether a query refetches when a component starts showing it, the user
+ * comes back to the page, or the network comes back (see `refetchOnMount`,
+ * `refetchOnWindowFocus` and `refetchOnReconnect`): `true` refetches stale
+ * data (see `staleTime`), `'always'` fresh data too, `false` never. A function
+ * gets the query (see {@link QuerySnapshot}) and gives one of these.
  */
 export type RefetchOnValue<
   TData,
@@ -583,16 +585,20 @@ export type QueryOptions<
    * Whether the query refetches when the user comes back to the page, as the
    * tab or window turns visible again: `true` refetches stale data (see
    * `staleTime`), `'always'` fresh data too, `false` never. Default `true`.
-   * However many components show the query, it refetches once.
+   * However many components show the query, it refetches once. A function gets
+   * the query as it is when the user comes back, so the query can skip the
+   * refetch by its own state, such as a failure that stays until the user
+   * retries. See {@link RefetchOnValue}.
    */
-  refetchOnWindowFocus?: boolean | 'always'
+  refetchOnWindowFocus?: RefetchOnValue<TData, TError, TQueryKey>
   /**
    * Whether the query refetches when the network comes back (the browser's
    * `online` event): `true` refetches stale data (see `staleTime`), so a
    * query that failed while offline loads again; `'always'` refetches fresh
-   * data too, `false` never. Default `true`.
+   * data too, `false` never. Default `true`. A function gets the query as it is
+   * when the network comes back. See {@link RefetchOnValue}.
    */
-  refetchOnReconnect?: boolean | 'always'
+  refetchOnReconnect?: RefetchOnValue<TData, TError, TQueryKey>
   /**
    * Whether a component that starts showing the query refetches the data it
    * holds: `true` refetches stale data (see `staleTime`), `'always'` fresh
@@ -709,8 +715,8 @@ export type DefaultedQueryOptions<
   retry: RetryValue<TError>
   retryDelay: RetryDelayValue<TError>
   structuralSharing: StructuralSharingValue<TData>
-  refetchOnWindowFocus: boolean | 'always'
-  refetchOnReconnect: boolean | 'always'
+  refetchOnWindowFocus: RefetchOnValue<TData, TError>
+  refetchOnReconnect: RefetchOnValue<TData, TError>
   refetchOnMount: RefetchOnValue<TData, TError>
   retryOnMount: QueryBooleanOption<TData, TError>
   refetchIntervalInBackground: boolean
@@ -1034,14 +1040,20 @@ export interface DefaultQueryOptions {
   retryDelay?: RetryDelayValue<unknown>
   /** Whether new data keeps the parts of the cached data that didn't change. Defaults to `true`. */
   structuralSharing?: StructuralSharingValue<unknown>
-  /** Whether queries refetch when the user comes back to the page. Defaults to `true`. */
-  refetchOnWindowFocus?: boolean | 'always'
-  /** Whether queries refetch when the network comes back. Defaults to `true`. */
-  refetchOnReconnect?: boolean | 'always'
   // Plain function types, unlike the method that RefetchOnValue and
   // QueryBooleanOption declare for narrower keys, which a default never has:
   // a default serves every query, so a function written for one query's data
   // or error type mustn't fit here.
+  /** Whether queries refetch when the user comes back to the page. Defaults to `true`. */
+  refetchOnWindowFocus?:
+    | boolean
+    | 'always'
+    | ((query: QuerySnapshot) => boolean | 'always')
+  /** Whether queries refetch when the network comes back. Defaults to `true`. */
+  refetchOnReconnect?:
+    | boolean
+    | 'always'
+    | ((query: QuerySnapshot) => boolean | 'always')
   /**
    * Whether queries refetch the data they hold when a component starts
    * showing them. Defaults to `true`.

@@ -58,6 +58,18 @@ provideQueryClient(
 
 `'always'` goes the other way: the query refetches whether its data is stale or not.
 
+Both options also take a function, which gets the query as it is when the user comes back or the network does, its state included, and gives one of these values. Say a report that failed before it had data should keep its error on screen until the user retries, rather than show its loading state on every return:
+
+```ts
+injectQuery(() => ({
+  queryKey: ['report'],
+  queryFn: () => this.#http.get<Report>('/api/report'),
+  refetchOnWindowFocus: ({ state }) => state.status !== 'error',
+}))
+```
+
+`withDefaultOptions` takes a function too.
+
 ## Server rendering
 
 On the server there's no page to come back to and no network to lose, so nothing listens for either. In the browser, everything above applies. For what else a query does differently on the server, see [Important Defaults](/important-defaults#on-the-server).

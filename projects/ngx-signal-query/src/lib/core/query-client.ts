@@ -64,7 +64,8 @@ export class QueryClient {
   readonly #mutationCache = inject(MutationCache)
   readonly #config = inject(QUERY_CLIENT_CONFIG, { optional: true }) ?? {}
   readonly #onServer = !inBrowser()
-  // Runs the default hooks in the app's injection context (see HostApp).
+  // Runs the default hooks in the app's injection context, and reports what
+  // the app's functions throw on focus or reconnect (see HostApp).
   readonly #app = injectHostApp()
 
   /** @internal */
@@ -79,15 +80,22 @@ export class QueryClient {
     // When the user comes back to the page, or the network comes back, each
     // query refetches if one of its observers wants that. Untracked like the
     // methods: an event fired from an effect mustn't make the effect depend
-    // on what the refetch reads.
-    onWindowFocus(() =>
-      untracked(() => this.#cache.getAll().forEach((query) => query.onFocus())),
-    )
-    onReconnect(() =>
-      untracked(() =>
-        this.#cache.getAll().forEach((query) => query.onOnline()),
-      ),
-    )
+    // on what the refetch reads. What a query's refetchOnWindowFocus or
+    // refetchOnReconnect function throws goes to the app's ErrorHandler, and
+    // the queries after it still refetch.
+    const refetchAll = (on: 'onFocus' | 'onOnline'): void =>
+      untracked(() => {
+        for (const query of this.#cache.getAll()) {
+          try {
+            query[on]()
+          } catch (error) {
+            this.#app.reportError(error)
+          }
+        }
+      })
+
+    onWindowFocus(() => refetchAll('onFocus'))
+    onReconnect(() => refetchAll('onOnline'))
   }
 
   /**
