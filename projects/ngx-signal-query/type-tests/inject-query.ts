@@ -566,6 +566,63 @@ withDefaultOptions({
   },
 })
 
+// refetchOnWindowFocus and refetchOnReconnect
+
+// Both take a value, or a function of the query like refetchOnMount's: its
+// key with the type queryKey has, and its state, read-only, with the data and
+// error types.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  refetchOnWindowFocus: 'always',
+  refetchOnReconnect: false,
+}))
+injectQuery(() => ({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchOnWindowFocus: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+    // @ts-expect-error -- read-only
+    query.state.status = 'error'
+
+    return query.state.status !== 'error'
+  },
+  refetchOnReconnect: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Todo, Error, readonly ['todo', number]>
+    >()
+
+    return query.state.data?.done ? false : 'always'
+  },
+}))
+
+// withDefaultOptions takes both, a function getting any query, such as one
+// that leaves every failure on screen until the user retries...
+withDefaultOptions({
+  queries: {
+    refetchOnWindowFocus: (query) => {
+      expectTypeOf(query).toEqualTypeOf<
+        QuerySnapshot<unknown, unknown, QueryKey>
+      >()
+
+      return query.state.status !== 'error'
+    },
+    refetchOnReconnect: ({ state }) => state.status !== 'error',
+  },
+})
+
+// ...so one written for a query's own error type doesn't fit there.
+withDefaultOptions({
+  queries: {
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    refetchOnWindowFocus: unlessMissing,
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    refetchOnReconnect: unlessMissing,
+  },
+})
+
 // enabled
 
 // A function gets the query: its key with the type queryKey has, as queryFn
@@ -617,6 +674,8 @@ const withHelpers = injectQuery(() => ({
   queryFn: () => http.get<Todo[]>('/api/todos'),
   refetchInterval: pollUnlessAnyFailed,
   refetchOnMount: unlessAnyFailed,
+  refetchOnWindowFocus: unlessAnyFailed,
+  refetchOnReconnect: unlessAnyFailed,
   retryOnMount: unlessAnyFailed,
   enabled: unlessAnyFailed,
 }))
@@ -640,6 +699,8 @@ injectQuery(() => ({
   },
   refetchInterval: pollTodo,
   refetchOnMount: refetchTodo,
+  refetchOnWindowFocus: refetchTodo,
+  refetchOnReconnect: refetchTodo,
   retryOnMount: retryTodo,
   enabled: retryTodo,
 }))

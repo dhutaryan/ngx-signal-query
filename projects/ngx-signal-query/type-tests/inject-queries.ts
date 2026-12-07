@@ -80,8 +80,8 @@ injectQueries(() => ({
   ],
 }))
 
-// A definition whose functions read its typed key, refetchInterval's too,
-// fits as an entry, like one with an enabled function (see below).
+// A definition whose functions read its typed key fits as an entry, like one
+// with an enabled function (see below).
 const polledTodo = (id: number) =>
   queryOptions({
     queryKey: ['todo', id] as const,
@@ -89,6 +89,8 @@ const polledTodo = (id: number) =>
       http.get<Todo>(`/api/todos/${todoId}`),
     refetchInterval: ({ queryKey: [, todoId] }) => (todoId > 0 ? 5_000 : false),
     refetchOnMount: ({ queryKey: [, todoId] }) => todoId > 0,
+    refetchOnWindowFocus: ({ queryKey: [, todoId] }) => todoId > 0,
+    refetchOnReconnect: ({ queryKey: [, todoId] }) => todoId > 0,
     retryOnMount: ({ queryKey: [, todoId] }) => todoId > 0,
   })
 

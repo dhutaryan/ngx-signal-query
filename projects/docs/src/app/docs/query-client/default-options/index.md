@@ -43,8 +43,8 @@ type DefaultQueryOptions = {
   retry?: RetryValue
   retryDelay?: RetryDelayValue
   structuralSharing?: StructuralSharingValue
-  refetchOnWindowFocus?: boolean | 'always'
-  refetchOnReconnect?: boolean | 'always'
+  refetchOnWindowFocus?: RefetchOnValue
+  refetchOnReconnect?: RefetchOnValue
   refetchOnMount?: RefetchOnValue
   retryOnMount?: QueryBooleanOption
   refetchIntervalInBackground?: boolean

@@ -7267,6 +7267,204 @@ describe('injectQuery', () => {
 
       expect(queryFn).toHaveBeenCalledTimes(1)
     })
+
+    describe('as functions', () => {
+      it('asks refetchOnWindowFocus with the query when the user comes back, and goes by a false answer', () => {
+        const queryFn = answers()
+        const refetchOnWindowFocus = jasmine
+          .createSpy('refetchOnWindowFocus')
+          .and.returnValue(false)
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          meta: { source: 'component' },
+          refetchOnWindowFocus,
+        }))
+
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(refetchOnWindowFocus).toHaveBeenCalledOnceWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
+          state: client.getQueryState(['todos']),
+          meta: { source: 'component' },
+        })
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it("goes by an 'always' answer, refetching fresh data", () => {
+        const queryFn = answers()
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: Infinity,
+          refetchOnWindowFocus: () => 'always',
+        }))
+
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      })
+
+      // A query that failed with no data shows its loading state while it's
+      // tried again, so on every return the error would give way to it.
+      it("keeps a failed query's error up when the user comes back, and refetches the query once it works again", () => {
+        const { queryFn, fail, resolve } = requests<string>()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['report'],
+          queryFn,
+          retry: false,
+          refetchOnWindowFocus: ({ state }) => state.status !== 'error',
+        }))
+
+        fail(new Error('down'))
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+        expect(result.isError()).toBe(true)
+
+        // The user retries.
+        void result.refetch()
+        resolve('v1')
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(3)
+      })
+
+      it('asks refetchOnReconnect with the query each time the network comes back, and goes by its answer', () => {
+        const queryFn = answers()
+        const refetchOnReconnect = jasmine
+          .createSpy('refetchOnReconnect')
+          .and.returnValues(false, 'always')
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: Infinity,
+          meta: { source: 'component' },
+          refetchOnReconnect,
+        }))
+
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(refetchOnReconnect).toHaveBeenCalledOnceWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
+          state: client.getQueryState(['todos']),
+          meta: { source: 'component' },
+        })
+        expect(queryFn).toHaveBeenCalledTimes(1)
+
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(refetchOnReconnect).toHaveBeenCalledTimes(2)
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      })
+
+      it('takes both from withDefaultOptions, and asks them for each query', () => {
+        reprovide(
+          provideQueryClient(
+            withDefaultOptions({
+              queries: {
+                refetchOnWindowFocus: ({ state }) => state.status !== 'error',
+                refetchOnReconnect: ({ state }) => state.status !== 'error',
+              },
+            }),
+          ),
+        )
+
+        const report = jasmine
+          .createSpy('report')
+          .and.returnValue(throwError(() => new Error('down')))
+        const todos = answers()
+        const { fixture } = mountHost(() => [
+          injectQuery(() => ({
+            queryKey: ['report'],
+            queryFn: report,
+            retry: false,
+          })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: todos })),
+        ])
+
+        leaveAndComeBack()
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        // The report keeps its error up, and the list refetches each time.
+        expect(report).toHaveBeenCalledTimes(1)
+        expect(todos).toHaveBeenCalledTimes(3)
+      })
+
+      it("hands what a function throws to the app's ErrorHandler, outside Angular's zone, and still refetches the other queries", () => {
+        // A component creates the client, as in an app, so the client listens
+        // from inside Angular's zone.
+        TestBed.resetTestingModule()
+        TestBed.configureTestingModule({ providers: [provideQueryClient()] })
+
+        const inZone: boolean[] = []
+        const handleError = spyOn(
+          TestBed.inject(ErrorHandler),
+          'handleError',
+        ).and.callFake(() => inZone.push(NgZone.isInAngularZone()))
+        const error = new TypeError('broken')
+        const throws = (): never => {
+          throw error
+        }
+        const broken = answers()
+        const todos = answers()
+        const { fixture } = mountHost(() => [
+          // The first query in the cache, so the client comes to it first.
+          injectQuery(() => ({
+            queryKey: ['broken'],
+            queryFn: broken,
+            refetchOnWindowFocus: throws,
+            refetchOnReconnect: throws,
+          })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: todos })),
+        ])
+
+        leaveAndComeBack()
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(handleError.calls.allArgs()).toEqual([[error], [error]])
+        expect(inZone).toEqual([false, false])
+        expect(broken).toHaveBeenCalledTimes(1)
+        expect(todos).toHaveBeenCalledTimes(3)
+      })
+
+      it("doesn't refetch a query whose function throws, though another component showing it would", () => {
+        spyOn(TestBed.inject(ErrorHandler), 'handleError')
+
+        const queryFn = answers()
+        const { fixture } = mountHost(() => [
+          // The component that the query asks first.
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            refetchOnWindowFocus: (): never => {
+              throw new TypeError('broken')
+            },
+          })),
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            refetchOnWindowFocus: () => true,
+          })),
+        ])
+
+        queryFn.calls.reset()
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+    })
   })
 
   describe('refetchOnMount and retryOnMount', () => {
