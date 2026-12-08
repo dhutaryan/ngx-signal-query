@@ -80,6 +80,7 @@ export {
   type RetryDelayValue,
   type RetryOnMountValue,
   type RetryValue,
+  type StaleTimeValue,
   type StructuralSharingValue,
   type Updater,
 } from 'ngx-signal-query'

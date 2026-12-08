@@ -554,9 +554,10 @@ export function createQueryObserver<
   })
 
   // Whether a component that starts showing q fetches it (TanStack's
-  // shouldFetchOnMount): a query with data goes by refetchOnMount, one that
-  // failed with no data by retryOnMount, and any other query, such as a new
-  // one, loads. A function gets q (see queryArg).
+  // shouldFetchOnMount): a query with data goes by refetchOnMount and
+  // staleTime (see Query#shouldFetch), one that failed with no data by
+  // retryOnMount, and any other query, such as a new one, loads. A function
+  // of refetchOnMount or retryOnMount gets q (see queryArg).
   const fetchesOnStart = (
     q: Query<TData, TError, TQueryFnData>,
     {
@@ -573,9 +574,7 @@ export function createQueryObserver<
           ? refetchOnMount(queryArg(q))
           : refetchOnMount
 
-      return (
-        refetch === 'always' || (refetch !== false && q.shouldFetch(staleTime))
-      )
+      return q.shouldFetch(staleTime, refetch)
     }
 
     if (state.status !== 'error') return true
@@ -612,11 +611,11 @@ export function createQueryObserver<
   // shouldFetchOptionally). The start goes by refetchOnMount and retryOnMount
   // (see fetchesOnStart), every later run by shouldFetch alone. Invalidation
   // isn't a trigger: invalidateQueries() refetches each active query once
-  // itself. A query it skipped (unobserved, or its observers disabled) stays
-  // invalidated, so the next run here fetches it (shouldFetch sees
-  // isInvalidated), unless that run is the start and fetchesOnStart says no.
-  // A fetch from before the invalidation that still runs is joined, not
-  // replaced; isInvalidated outlives it, so the next trigger refetches.
+  // itself. A query it skipped (see Query#refetchIfActive) stays invalidated,
+  // so the next run here fetches it (shouldFetch sees isInvalidated), unless
+  // that run is the start and fetchesOnStart says no, or staleTime says
+  // 'static'. A fetch from before the invalidation that still runs is joined,
+  // not replaced; isInvalidated outlives it, so the next trigger refetches.
   //
   // A function in `enabled` is asked at each run here, untracked, with the
   // query as it is now, so an answer that the query's state or a signal

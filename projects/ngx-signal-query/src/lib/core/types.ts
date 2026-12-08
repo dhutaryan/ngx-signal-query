@@ -309,11 +309,11 @@ export interface QueryState<TData, TError = Error> {
  * A query, as a cache callback (see {@link withQueryCache}), a cache event
  * (see {@link QueryClient.queryEvents}) and the functions of `enabled`,
  * `refetchInterval`, `refetchOnMount`, `refetchOnWindowFocus`,
- * `refetchOnReconnect` and `retryOnMount` get it: its key and the key's hash,
- * its state, and the `meta` of the options that its latest fetch ran with. A
- * callback gets it as the fetch left it, an event as the change left it, such
- * a function as it is when asked, and what happens to the query afterwards
- * doesn't change it.
+ * `refetchOnReconnect`, `retryOnMount` and `staleTime` get it: its key and
+ * the key's hash, its state, and the `meta` of the options that its latest
+ * fetch ran with. A callback gets it as the fetch left it, an event as the
+ * change left it, such a function as it is when asked, and what happens to
+ * the query afterwards doesn't change it.
  */
 export type QuerySnapshot<
   TData = unknown,
@@ -369,6 +369,26 @@ export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
 export type PlaceholderDataFunction<TData> = (
   previousData: TData | undefined,
 ) => TData | undefined
+
+/**
+ * How long a query's data stays fresh (see `staleTime`): a number of ms, or
+ * `'static'` for data that nothing refetches on its own once the query has
+ * it. A function gets the query (see {@link QuerySnapshot}) and gives one of
+ * these.
+ */
+export type StaleTimeValue<
+  TData,
+  TError,
+  TQueryKey extends QueryKey = QueryKey,
+> =
+  | number
+  | 'static'
+  | {
+      // Declared as a method, with NoInfer: see QueryBooleanOption.
+      option(
+        query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
+      ): number | 'static'
+    }['option']
 
 /**
  * Polling interval in ms, `false` to disable, or a function that gets the
@@ -541,8 +561,17 @@ export type QueryOptions<
    * into the zone when the fetch was asked for from there.
    */
   queryFn: QueryFunction<TData, TQueryKey>
-  /** How long fetched data stays fresh before refetching, in ms. Default `0`. */
-  staleTime?: number
+  /**
+   * How long fetched data stays fresh before refetching, in ms. Default `0`.
+   * With `'static'`, nothing refetches the data that the query holds on its
+   * own: not even `invalidateQueries()`, `refetchQueries()` or an option set
+   * to `'always'`, and not after a refetch of it failed either. `refetch()`
+   * and polling still fetch it. A function gets the query as it is each time
+   * the data's freshness is checked, so the data can say how long it stays
+   * fresh, such as an order that's closed and won't change. See
+   * {@link StaleTimeValue}.
+   */
+  staleTime?: StaleTimeValue<TData, TError, TQueryKey>
   /**
    * How long the query stays in the cache once nothing uses it (no component
    * shows it, no fetch of it is in flight), in ms. Default 5 minutes.
@@ -710,7 +739,7 @@ export type DefaultedQueryOptions<
   TQueryFnData = TData,
 > = Omit<QueryOptions<TData, TError>, 'queryFn'> & {
   queryFn: QueryFunction<TQueryFnData>
-  staleTime: number
+  staleTime: StaleTimeValue<TData, TError>
   gcTime: number
   retry: RetryValue<TError>
   retryDelay: RetryDelayValue<TError>
@@ -1023,8 +1052,16 @@ export type DefinedInfiniteQueryResult<
 
 /** Default query options applied to every query unless overridden per-query. */
 export interface DefaultQueryOptions {
-  /** How long fetched data is considered fresh, in ms. Defaults to `0`. */
-  staleTime?: number
+  // A function of the query has a plain function type here, unlike the
+  // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption declare
+  // for narrower keys, which a default never has: a default serves every
+  // query, so a function written for one query's data or error type mustn't
+  // fit.
+  /**
+   * How long fetched data is considered fresh, in ms, or `'static'`. Defaults
+   * to `0`.
+   */
+  staleTime?: number | 'static' | ((query: QuerySnapshot) => number | 'static')
   /**
    * How long a query stays in the cache once nothing uses it, in ms. Defaults
    * to 5 minutes. It applies to queries that `query()`, `infiniteQuery()` and
@@ -1040,10 +1077,6 @@ export interface DefaultQueryOptions {
   retryDelay?: RetryDelayValue<unknown>
   /** Whether new data keeps the parts of the cached data that didn't change. Defaults to `true`. */
   structuralSharing?: StructuralSharingValue<unknown>
-  // Plain function types, unlike the method that RefetchOnValue and
-  // QueryBooleanOption declare for narrower keys, which a default never has:
-  // a default serves every query, so a function written for one query's data
-  // or error type mustn't fit here.
   /** Whether queries refetch when the user comes back to the page. Defaults to `true`. */
   refetchOnWindowFocus?:
     | boolean

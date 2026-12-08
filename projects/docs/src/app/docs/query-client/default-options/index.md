@@ -38,7 +38,7 @@ For queries, these ten:
 
 ```ts
 type DefaultQueryOptions = {
-  staleTime?: number
+  staleTime?: StaleTimeValue
   gcTime?: number
   retry?: RetryValue
   retryDelay?: RetryDelayValue

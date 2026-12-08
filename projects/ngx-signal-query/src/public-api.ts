@@ -51,6 +51,7 @@ export type {
   RetryDelayValue,
   RetryOnMountValue,
   RetryValue,
+  StaleTimeValue,
   StructuralSharingValue,
   Updater,
 } from './lib/core/types'

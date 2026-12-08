@@ -37,6 +37,20 @@ The default is **`0`** — data is stale the instant it arrives. That's why, out
 
 At the other end, **`Infinity`** means never stale: mounting, switching keys, refocusing the tab and reconnecting never refetch it. It refetches only when asked to: by `invalidateQueries()`, `refetch()`, `refetchQueries()`, polling, or `refetchOnMount`, `refetchOnWindowFocus` or `refetchOnReconnect` set to `'always'`.
 
+**`'static'`** goes further, for data that doesn't change while the app runs, such as a list of countries. Once the query has data, nothing refetches it on its own: not mounting, switching keys, refocusing or reconnecting, `'always'` included, nor `invalidateQueries()` or `refetchQueries()`, and a refetch of it that failed isn't tried again. An invalidation still marks it. `refetch()` and polling still fetch it, and a query with no data yet loads like any other.
+
+`staleTime` can also be a function of the query, its key and state included, asked each time the freshness of its data is checked. It gives a number of ms or `'static'`, so the data can say how long it stays fresh. Say an order can't change once it's closed:
+
+```ts
+protected readonly order = injectQuery(() => ({
+  queryKey: ['order', this.id()],
+  queryFn: () => this.#http.get<Order>(`/api/orders/${this.id()}`),
+  staleTime: ({ state }) => (state.data?.status === 'closed' ? 'static' : 10_000),
+}))
+```
+
+`withDefaultOptions` takes both forms too.
+
 Stale data isn't thrown away. A stale query still shows its cached data immediately and refetches in the background — you never stare at a blank screen waiting for a refresh.
 
 ## When a component starts showing a query

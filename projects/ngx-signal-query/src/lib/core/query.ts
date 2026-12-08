@@ -33,6 +33,7 @@ import type {
   QuerySnapshot,
   QueryState,
   QueryStatus,
+  StaleTimeValue,
   StructuralSharingValue,
 } from './types'
 
@@ -43,7 +44,8 @@ import type {
  * on window focus or on reconnect, for a queued refetch, or for each request
  * after a fetch's first, it asks them how to fetch it (see fetchOptions and
  * refetchOptions). It also asks them how data written into it by hand
- * merges (see structuralSharing).
+ * merges (see structuralSharing), and whether they show its data as
+ * 'static' (see Query#isStatic).
  *
  * @internal
  */
@@ -544,10 +546,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
 
   /**
    * The query as it is now, as the app's callbacks, the cache's subscribers and
-   * the functions of refetchOnWindowFocus and refetchOnReconnect get it (see
-   * QuerySnapshot). It reads the state untracked: a component starts showing
-   * the query from an effect, which mustn't come to depend on the state that
-   * way.
+   * the functions of staleTime, refetchOnWindowFocus and refetchOnReconnect get
+   * it (see QuerySnapshot). It reads the state untracked: a component starts
+   * showing the query from an effect, which mustn't come to depend on the
+   * state that way.
    */
   snapshot(): QuerySnapshot<TData, TError> {
     return {
@@ -607,11 +609,12 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   /**
    * Refetches the query if a component shows it: the first observer that
    * wants it fetched decides how, as in TanStack (see refetch). Returns the
-   * refetch's promise, or undefined if no observer wants the query fetched
-   * or the query is destroyed.
+   * refetch's promise, or undefined if no observer wants the query fetched,
+   * a component shows its data as 'static' (see #isStatic) or the query is
+   * destroyed.
    */
   refetchIfActive(): Promise<TData> | undefined {
-    if (this.#destroyed) return
+    if (this.#destroyed || this.#isStatic()) return
 
     for (const observer of this.#observers) {
       const options = observer.fetchOptions()
@@ -624,10 +627,10 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
 
   /**
    * Refetches the query now that the user is back on the page, if one of its
-   * observers wants that: its refetchOnWindowFocus, or what a function there
-   * gives for the query as it is now (see snapshot), is 'always', or true
-   * while the data is stale for its staleTime. The first such observer
-   * decides how, as in TanStack. What such a function throws, this throws.
+   * observers wants that: shouldFetch says yes for its staleTime and its
+   * refetchOnWindowFocus, or what a function there gives for the query as it
+   * is now (see snapshot). The first such observer decides how, as in
+   * TanStack. What a function of either option throws, this throws.
    */
   onFocus(): void {
     this.#refetchOn('refetchOnWindowFocus')
@@ -1058,13 +1061,36 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
     if (!marked) this.#emitUpdated('invalidate')
   }
 
-  shouldFetch(staleTime: number): boolean {
-    const state = this.#state()
+  /**
+   * Whether the query is fetched on an occasion where its data's freshness
+   * decides, such as a component that starts showing it, the user coming back
+   * or a query() call. `refetchOn` is what the option for that occasion gives,
+   * if it has one (refetchOnMount, refetchOnWindowFocus or refetchOnReconnect),
+   * and `true` otherwise: `false` never fetches, `'always'` fetches fresh data
+   * too, and `true` fetches stale data. Unless it's `false`, a query with no
+   * data is fetched, and data that staleTime says is 'static' isn't, even for
+   * `'always'`. Other data is stale once its last fetch failed, it was
+   * invalidated, or it's older than staleTime. A staleTime function gets the
+   * query (see snapshot), and is asked only while the query has data.
+   */
+  shouldFetch(
+    staleTime: StaleTimeValue<TData, TError>,
+    refetchOn: boolean | 'always' = true,
+  ): boolean {
+    const { data, status, isInvalidated } = this.#state()
+
+    if (refetchOn === false) return false
+    if (data === undefined) return true
+
+    const value = this.#resolveStaleTime(staleTime)
+
+    if (value === 'static') return false
 
     return (
-      state.status !== 'success' ||
-      state.isInvalidated ||
-      this.#isStale(staleTime)
+      refetchOn === 'always' ||
+      status !== 'success' ||
+      isInvalidated ||
+      this.#isStale(value)
     )
   }
 
@@ -1108,6 +1134,43 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
    */
   #isStale(staleTime: number): boolean {
     return Date.now() - this.#state().updatedAt >= staleTime
+  }
+
+  /**
+   * A staleTime as ms or 'static': a function gets the query (see snapshot).
+   */
+  #resolveStaleTime(
+    staleTime: StaleTimeValue<TData, TError>,
+  ): number | 'static' {
+    return typeof staleTime === 'function'
+      ? staleTime(this.snapshot())
+      : staleTime
+  }
+
+  /**
+   * Whether the query holds data that a component shows as 'static', enabled
+   * or not, like TanStack's isStatic: then neither invalidateQueries() nor
+   * refetchQueries() refetches it. A staleTime function that throws counts
+   * as 'static', the way a throwing `enabled` counts as false: the query
+   * isn't refetched, and the call goes on to the next queries rather than
+   * throwing.
+   */
+  #isStatic(): boolean {
+    if (this.#state().data === undefined) return false
+
+    try {
+      for (const observer of this.#observers) {
+        const options = observer.refetchOptions()
+
+        if (options && this.#resolveStaleTime(options.staleTime) === 'static') {
+          return true
+        }
+      }
+    } catch {
+      return true
+    }
+
+    return false
   }
 
   /**
@@ -1246,9 +1309,7 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
       const answer =
         typeof value === 'function' ? value(this.snapshot()) : value
 
-      if (answer === false) continue
-
-      if (answer === 'always' || this.shouldFetch(options.staleTime)) {
+      if (this.shouldFetch(options.staleTime, answer)) {
         this.fetch(options, { by: observer })
 
         return
