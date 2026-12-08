@@ -31,6 +31,7 @@ import type {
   QueryState,
   RetryDelayValue,
   RetryValue,
+  StaleTimeValue,
   StructuralSharingValue,
   Updater,
 } from './types'
@@ -246,7 +247,8 @@ export class QueryClient {
   /**
    * Fetches and caches a query as its options say, unless the cache already
    * holds fresh data for it (see `staleTime`), and resolves with the data.
-   * Data that was invalidated, or whose last fetch failed, isn't fresh.
+   * Data that was invalidated, or whose last fetch failed, isn't fresh,
+   * unless `staleTime` is `'static'`.
    * Prefer {@link injectQuery} in components; use this to prefetch, from an
    * event handler or an effect, or to wait for the data, such as in a route
    * resolver.
@@ -418,7 +420,7 @@ export class QueryClient {
     key: TQueryKey,
     queryFn: QueryFunction<TData, TQueryKey>,
     options: {
-      staleTime?: number
+      staleTime?: StaleTimeValue<TData, Error, TQueryKey>
       gcTime?: number
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       retry?: RetryValue<any>
@@ -690,7 +692,8 @@ export class QueryClient {
 
   /**
    * Marks matching queries as stale and refetches the actively observed ones,
-   * once per query however many components observe it. The refetch starts
+   * once per query however many components observe it. Data that a component
+   * shows with `staleTime: 'static'` is only marked. The refetch starts
    * right away and replaces a fetch already in flight, which may predate the
    * change; a query with no data yet lets that fetch land and show, then
    * refetches once, however many times it's asked to meanwhile, unless a
@@ -721,11 +724,12 @@ export class QueryClient {
 
       queries.forEach((query) => query.invalidate())
 
-      // An inactive query refetches when next observed, since shouldFetch
-      // sees isInvalidated: on a key switch to it, once the options turn
-      // `enabled` on, and when a component starts showing it, if its
-      // refetchOnMount allows. A fetch of it already running lands and leaves
-      // isInvalidated set (see Query#invalidate).
+      // A query not refetched here (see Query#refetchIfActive) refetches when
+      // next observed, since shouldFetch sees isInvalidated: on a key switch to
+      // it, once the options turn `enabled` on, and when a component starts
+      // showing it, if its refetchOnMount allows. Data that the observer's
+      // staleTime says is 'static' stays as it is. A fetch of it already
+      // running lands and leaves isInvalidated set (see Query#invalidate).
       return filters?.refetchType === 'none'
         ? Promise.resolve()
         : whenAllSettled(queries.map((query) => query.refetchIfActive()))
@@ -734,7 +738,8 @@ export class QueryClient {
 
   /**
    * Refetches the matching queries that a component shows, whether their
-   * data is stale or not, once per query however many components show it. A
+   * data is stale or not, once per query however many components show it.
+   * Data that a component shows with `staleTime: 'static'` isn't refetched. A
    * fetch already in flight is replaced; a query with no data yet lets it
    * land and show, then refetches once, unless a retry of it already started
    * after the call. Queries nobody shows are left as they are, not even
@@ -919,13 +924,13 @@ export class QueryClient {
       })
       let query: Query<TData, TError, TQueryFnData>
 
-      // A key that can't be hashed, or an initialData function that throws,
-      // rejects the promise rather than throwing from the call, so a caller
-      // that handles the promise hears of it there. Unlike a failed fetch,
-      // nothing else shows it: left alone, it's an unhandled rejection. An
-      // error from starting the fetch below still throws, such as Angular's
-      // NG0200 while the app's ErrorHandler is being created, like it does
-      // for an effect created there.
+      // A key that can't be hashed, or an initialData or staleTime function
+      // that throws, rejects the promise rather than throwing from the call,
+      // so a caller that handles the promise hears of it there. Unlike a
+      // failed fetch, nothing else shows it: left alone, it's an unhandled
+      // rejection. An error from starting the fetch below still throws, such
+      // as Angular's NG0200 while the app's ErrorHandler is being created,
+      // like it does for an effect created there.
       try {
         query = this.#cache.getOrCreate<TData, TError, TQueryFnData>(
           defaulted.queryKey,
@@ -940,12 +945,12 @@ export class QueryClient {
         // Seeded before staleTime decides whether to fetch, like for a
         // component: a fresh seed isn't fetched over.
         applyInitialData(query, defaulted)
+
+        if (!query.shouldFetch(defaulted.staleTime)) {
+          return Promise.resolve(query.state().data as TData)
+        }
       } catch (error) {
         return Promise.reject(error)
-      }
-
-      if (!query.shouldFetch(defaulted.staleTime)) {
-        return Promise.resolve(query.state().data as TData)
       }
 
       // A fetch asked for by this call, not by a component ('client'): it

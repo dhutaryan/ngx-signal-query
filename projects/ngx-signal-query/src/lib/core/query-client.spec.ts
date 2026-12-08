@@ -1038,6 +1038,91 @@ describe('QueryClient', () => {
       expect(result.error).toBeInstanceOf(TypeError)
     }))
 
+    it('rejects, rather than throwing, when a staleTime function throws', fakeAsync(() => {
+      client.setQueryData(['todos'], 'cached')
+
+      const error = new Error('boom')
+      let result: { value?: string; error?: unknown } = {}
+
+      expect(() => {
+        result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn: () => of('v1'),
+            staleTime: (): number => {
+              throw error
+            },
+          }),
+        )
+      }).not.toThrow()
+      flushMicrotasks()
+
+      expect(result.error).toBe(error)
+    }))
+
+    it("resolves with the data the cache holds for staleTime 'static', even once it's invalidated or a refetch of it failed, and fetches a key that holds none", fakeAsync(() => {
+      const queryFn = jasmine
+        .createSpy('queryFn')
+        .and.returnValue(of('fetched'))
+
+      client.setQueryData(['todos'], 'cached')
+      void client.invalidateQueries({ queryKey: ['todos'] })
+      client.setQueryData(['failed'], 'cached')
+      client
+        .query({
+          queryKey: ['failed'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+
+      const todos = settled(
+        client.query({ queryKey: ['todos'], queryFn, staleTime: 'static' }),
+      )
+      const failed = settled(
+        client.query({ queryKey: ['failed'], queryFn, staleTime: 'static' }),
+      )
+      const created = settled(
+        client.query({ queryKey: ['new'], queryFn, staleTime: 'static' }),
+      )
+
+      flushMicrotasks()
+
+      expect(todos.value).toBe('cached')
+      expect(failed.value).toBe('cached')
+      expect(created.value).toBe('fetched')
+      expect(queryFn).toHaveBeenCalledTimes(1)
+    }))
+
+    it('asks a staleTime function with the query, and goes by its answer', fakeAsync(() => {
+      client.setQueryData(['todos'], 'cached')
+
+      const queryFn = jasmine
+        .createSpy('queryFn')
+        .and.returnValue(of('fetched'))
+      const staleTime = jasmine
+        .createSpy('staleTime')
+        .and.returnValues('static', 0)
+      const kept = settled(
+        client.query({ queryKey: ['todos'], queryFn, staleTime }),
+      )
+
+      expect(staleTime).toHaveBeenCalledOnceWith({
+        queryKey: ['todos'],
+        queryHash: '["todos"]',
+        state: client.getQueryState(['todos']),
+        meta: undefined,
+      })
+
+      const fetched = settled(
+        client.query({ queryKey: ['todos'], queryFn, staleTime }),
+      )
+
+      flushMicrotasks()
+
+      expect(kept.value).toBe('cached')
+      expect(fetched.value).toBe('fetched')
+    }))
+
     it("stores the response as is with the options' structuralSharing: false", () => {
       client.setQueryData(['n'], { id: 1, tags: ['a'] })
 
@@ -1614,6 +1699,21 @@ describe('QueryClient', () => {
 
       expect(queryFn).toHaveBeenCalledTimes(1)
     })
+
+    it("resolves with the data the cache holds for staleTime 'static', even once it's invalidated", fakeAsync(() => {
+      client.setQueryData(['n'], 1)
+      void client.invalidateQueries({ queryKey: ['n'] })
+
+      const queryFn = jasmine.createSpy('queryFn').and.returnValue(of(2))
+      const result = settled(
+        client.fetchQuery(['n'], queryFn, { staleTime: 'static' }),
+      )
+
+      flushMicrotasks()
+
+      expect(result.value).toBe(1)
+      expect(queryFn).not.toHaveBeenCalled()
+    }))
 
     it('removes a query nobody shows the gcTime it asks for after the fetch lands', fakeAsync(() => {
       client.fetchQuery(['todos'], () => of('v1'), { gcTime: 1000 })

@@ -150,7 +150,7 @@ Its options are `staleTime`, `gcTime`, `retry`, `retryDelay`, `structuralSharing
 
 ## A note if you're coming from TanStack Query
 
-- **`query()` and `infiniteQuery()` are here; `prefetchQuery()`, `ensureQueryData()` and their infinite twins aren't.** A prefetch is a `query()` whose promise nothing waits for, and it needs no `.catch()`: a failure nobody waits for only shows in the query. For data that's cached already, `query({ ...definition, staleTime: Infinity })` resolves with it, unless the key was invalidated or its last fetch failed; there's no `staleTime: 'static'`.
+- **`query()` and `infiniteQuery()` are here; `prefetchQuery()`, `ensureQueryData()` and their infinite twins aren't.** A prefetch is a `query()` whose promise nothing waits for, and it needs no `.catch()`: a failure nobody waits for only shows in the query. For data that's cached already, `query({ ...definition, staleTime: 'static' })` resolves with it, even once it's invalidated or a refetch of it failed, and fetches only a key that has none.
 - **`fetchQuery()` takes the key, the query function and the options apart**, so `fetchQuery({ queryKey, queryFn })` doesn't compile: hand the options to `query()`.
 - **No `select`** in `query()` and `infiniteQuery()`.
 - **A key in the cache with no data is seeded with `initialData` first**, as a component seeds it: one whose first load failed, one a disabled component created, or one whose first load is still running. A fresh seed resolves the call at once, with no request. TanStack's `query()` seeds a new key the same way, but fetches the first two kinds, and waits for a first load in flight.

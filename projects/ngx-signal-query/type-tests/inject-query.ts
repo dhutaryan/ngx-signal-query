@@ -18,6 +18,7 @@ import {
   type RefetchIntervalValue,
   type RefetchOnValue,
   type RetryOnMountValue,
+  type StaleTimeValue,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -385,6 +386,79 @@ injectQuery<Todo>(() => ({
   },
 }))
 
+// staleTime
+
+// It takes a number of ms or 'static'...
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  staleTime: 'static',
+}))
+
+// ...or a function of the query: its key with the type queryKey has, and its
+// state, read-only, with the data and error types.
+injectQuery(() => ({
+  queryKey: ['ticket', id] as const,
+  queryFn: ({ queryKey }) => http.get<Ticket>(`/api/tickets/${queryKey[1]}`),
+  staleTime: (query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<Ticket, Error, readonly ['ticket', number]>
+    >()
+    // @ts-expect-error -- read-only
+    query.state.status = 'error'
+
+    // A ticket that's done won't change any more.
+    return query.state.data?.status === 'done' ? 'static' : 10_000
+  },
+}))
+
+// It's a number of ms or 'static', and so is what a function gives: nothing
+// else.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- a number or 'static'
+  staleTime: 'forever',
+}))
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- a number or 'static'
+  staleTime: () => false,
+}))
+
+// withDefaultOptions takes both, a function getting any query, with any key...
+withDefaultOptions({ queries: { staleTime: 'static' } })
+withDefaultOptions({
+  queries: {
+    staleTime: (query) => {
+      expectTypeOf(query).toEqualTypeOf<
+        QuerySnapshot<unknown, unknown, QueryKey>
+      >()
+
+      // Countries don't change while the app runs.
+      return query.queryKey[0] === 'countries' ? 'static' : 30_000
+    },
+  },
+})
+
+// ...so one written for a query's own error type doesn't fit there.
+const staticUnlessUnavailable = (
+  query: QuerySnapshot<Todo, HttpErrorResponse>,
+) => (query.state.error?.status === 503 ? 0 : 'static')
+
+injectQuery<Todo, HttpErrorResponse>(() => ({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  staleTime: staticUnlessUnavailable,
+}))
+withDefaultOptions({
+  queries: {
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    staleTime: staticUnlessUnavailable,
+  },
+})
+
 // refetchInterval
 
 // A function gets the query's state, with the data and error types. It's
@@ -664,6 +738,8 @@ injectQuery(() => ({
 // The data and key types
 
 // A function written for any query leaves the data type to queryFn...
+const staticUnlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
+  state.status === 'error' ? 0 : 'static'
 const pollUnlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
   state.status === 'error' ? false : 5_000
 const unlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
@@ -672,6 +748,7 @@ const unlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
 const withHelpers = injectQuery(() => ({
   queryKey: ['todos'],
   queryFn: () => http.get<Todo[]>('/api/todos'),
+  staleTime: staticUnlessAnyFailed,
   refetchInterval: pollUnlessAnyFailed,
   refetchOnMount: unlessAnyFailed,
   refetchOnWindowFocus: unlessAnyFailed,
@@ -683,6 +760,8 @@ const withHelpers = injectQuery(() => ({
 expectTypeOf(withHelpers.data()).toEqualTypeOf<Todo[] | undefined>()
 
 // ...and one typed with these types leaves the key type to queryKey.
+const staleTodo: StaleTimeValue<Todo, Error> = ({ state }) =>
+  state.data?.done ? 'static' : 0
 const pollTodo: RefetchIntervalValue<Todo, Error> = ({ state }) =>
   state.data?.done ? false : 5_000
 const refetchTodo: RefetchOnValue<Todo, Error> = ({ state }) =>
@@ -697,6 +776,7 @@ injectQuery(() => ({
 
     return http.get<Todo>(`/api/todos/${queryKey[1]}`)
   },
+  staleTime: staleTodo,
   refetchInterval: pollTodo,
   refetchOnMount: refetchTodo,
   refetchOnWindowFocus: refetchTodo,

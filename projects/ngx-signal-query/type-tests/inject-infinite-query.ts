@@ -233,6 +233,26 @@ declare function showAny(
 showSaved(seeded)
 showAny(seeded)
 
+// staleTime
+
+// Its function gets the query of the pages, with the key's type.
+injectInfiniteQuery(() => ({
+  queryKey: ['todos', filter()] as const,
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  staleTime: ({ queryKey, state }) => {
+    expectTypeOf(queryKey).toEqualTypeOf<readonly ['todos', string]>()
+    expectTypeOf(state.data).toEqualTypeOf<
+      InfiniteData<TodoPage, number> | undefined
+    >()
+
+    // A long list costs a request per page to refetch.
+    return (state.data?.pages.length ?? 0) < 5 ? 0 : 60_000
+  },
+}))
+
 // refetchOnMount and retryOnMount
 
 // Their functions get the query of the pages, with the key's type.

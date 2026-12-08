@@ -87,6 +87,7 @@ const polledTodo = (id: number) =>
     queryKey: ['todo', id] as const,
     queryFn: ({ queryKey: [, todoId] }) =>
       http.get<Todo>(`/api/todos/${todoId}`),
+    staleTime: ({ queryKey: [, todoId] }) => (todoId > 0 ? 'static' : 0),
     refetchInterval: ({ queryKey: [, todoId] }) => (todoId > 0 ? 5_000 : false),
     refetchOnMount: ({ queryKey: [, todoId] }) => todoId > 0,
     refetchOnWindowFocus: ({ queryKey: [, todoId] }) => todoId > 0,

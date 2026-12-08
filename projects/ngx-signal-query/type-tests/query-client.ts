@@ -145,9 +145,13 @@ const list = queryOptions({
 
 expectTypeOf(client.query(list)).resolves.toEqualTypeOf<Todo[]>()
 
-// So does one with an option changed for this call.
+// So does one with an option changed for this call, such as its staleTime: a
+// number or 'static'.
 expectTypeOf(
   client.query({ ...list, staleTime: Infinity }),
+).resolves.toEqualTypeOf<Todo[]>()
+expectTypeOf(
+  client.query({ ...list, staleTime: 'static' }),
 ).resolves.toEqualTypeOf<Todo[]>()
 
 // Written in the call, its query function gets the key with the type the key
@@ -240,6 +244,29 @@ client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
 client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
   // @ts-expect-error -- not a number
   gcTime: '60000',
+})
+
+// It takes staleTime as a query does: a number of ms, 'static', or a function
+// of the query, with the data type of queryFn and the key's type.
+client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
+  staleTime: 'static',
+})
+client.fetchQuery(
+  ['todo', id] as const,
+  () => http.get<Todo>(`/api/todos/${id}`),
+  {
+    staleTime: (query) => {
+      expectTypeOf(query.queryKey).toEqualTypeOf<readonly ['todo', number]>()
+      expectTypeOf(query.state.data).toEqualTypeOf<Todo | undefined>()
+      expectTypeOf(query.state.error).toEqualTypeOf<Error | null>()
+
+      return query.state.data?.done ? 'static' : 30_000
+    },
+  },
+)
+client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
+  // @ts-expect-error -- a number or 'static'
+  staleTime: 'forever',
 })
 
 // infiniteQuery()

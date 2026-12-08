@@ -2107,7 +2107,8 @@ describe('injectQuery', () => {
   })
 
   // refetchQueries() refetches the matching queries on screen, fresh or not,
-  // and leaves the rest as they are.
+  // unless a component shows their data as 'static' (see the staleTime
+  // specs), and leaves the rest as they are.
   describe('refetchQueries', () => {
     it('refetches a query on screen once, fresh as its data is', fakeAsync(() => {
       const { queryFn, resolve } = requests<string>()
@@ -7861,6 +7862,476 @@ describe('injectQuery', () => {
       expect(queryFn).not.toHaveBeenCalled()
       expect(todos.result.data()).toBe('cached')
       expect(failed.result.isLoadingError()).toBe(true)
+    })
+  })
+
+  describe('staleTime', () => {
+    describe("'static'", () => {
+      it("doesn't refetch the data when a component starts showing it, with refetchOnMount 'always' too", () => {
+        cache()
+
+        const queryFn = answers()
+
+        mount(() => ({ queryKey: ['todos'], queryFn, staleTime: 'static' }))
+        mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: 'static',
+          refetchOnMount: 'always',
+        }))
+
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      it("doesn't refetch the data on a key switch back to it", () => {
+        const asked: unknown[] = []
+        const { fixture, value } = mount(
+          (id) => ({
+            queryKey: ['todo', id()],
+            queryFn: ({ queryKey }) => {
+              asked.push(queryKey[1])
+
+              return of(`todo ${String(queryKey[1])}`)
+            },
+            staleTime: 'static',
+          }),
+          1,
+        )
+
+        value.set(2)
+        fixture.detectChanges()
+        value.set(1)
+        fixture.detectChanges()
+
+        expect(asked).toEqual([1, 2])
+      })
+
+      it("doesn't refetch the data when the user or the network comes back, with 'always' too", () => {
+        const queryFn = answers()
+        const { fixture } = mountHost(() => [
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: 'static',
+          })),
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: 'static',
+            refetchOnWindowFocus: 'always',
+            refetchOnReconnect: 'always',
+          })),
+        ])
+
+        leaveAndComeBack()
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it('lets an invalidation mark the query, but not refetch it', () => {
+        const queryFn = answers()
+
+        mount(() => ({ queryKey: ['todos'], queryFn, staleTime: 'static' }))
+        void client.invalidateQueries({ queryKey: ['todos'] })
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+        expect(client.getQueryState(['todos'])?.isInvalidated).toBe(true)
+      })
+
+      it("doesn't refetch the data on refetchQueries()", () => {
+        const queryFn = answers()
+
+        mount(() => ({ queryKey: ['todos'], queryFn, staleTime: 'static' }))
+        void client.refetchQueries({ queryKey: ['todos'] })
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it('still fetches the data on refetch() and by polling', fakeAsync(() => {
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: 'static',
+          refetchInterval: 100,
+        }))
+
+        void result.refetch()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+
+        tick(100)
+
+        expect(queryFn).toHaveBeenCalledTimes(3)
+
+        fixture.destroy()
+        flush()
+      }))
+
+      it("doesn't replace a refetch() of the data in flight on an invalidation or refetchQueries()", () => {
+        const { queryFn, resolve, inFlight, cancelled } = requests<string>()
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          staleTime: 'static',
+        }))
+
+        resolve('v1')
+        void result.refetch()
+        void client.invalidateQueries({ queryKey: ['todos'] })
+        void client.refetchQueries({ queryKey: ['todos'] })
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+        expect(inFlight()).toBe(1)
+        expect(cancelled()).toBe(0)
+
+        resolve('v2')
+
+        expect(result.data()).toBe('v2')
+      })
+
+      it('fetches a query that has no data like any other: a failed first load is tried again when the user comes back, and on an invalidation', () => {
+        const queryFn = jasmine
+          .createSpy('queryFn')
+          .and.returnValue(throwError(() => new Error('down')))
+        const { fixture } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          retry: false,
+          staleTime: 'static',
+        }))
+
+        leaveAndComeBack()
+        fixture.detectChanges()
+        void client.invalidateQueries({ queryKey: ['todos'] })
+
+        expect(queryFn).toHaveBeenCalledTimes(3)
+      })
+
+      it('leaves data whose refetch failed as it is, its error included, until refetch() works', () => {
+        let down = false
+        const asked: unknown[] = []
+        const queryFn = ({ queryKey }: QueryFunctionContext) => {
+          asked.push(queryKey[1])
+
+          return down
+            ? throwError(() => new Error('down'))
+            : of(`todo ${String(queryKey[1])}`)
+        }
+        const { fixture, result, value } = mount(
+          (id) => ({
+            queryKey: ['todo', id()],
+            queryFn,
+            retry: false,
+            staleTime: 'static',
+          }),
+          1,
+        )
+
+        down = true
+        void result.refetch()
+
+        // Another component starts showing it, the user and the network come
+        // back, an invalidation and refetchQueries() come, and the key switches
+        // away and back.
+        mount(() => ({
+          queryKey: ['todo', 1],
+          queryFn,
+          retry: false,
+          staleTime: 'static',
+        }))
+        leaveAndComeBack()
+        goOfflineAndBack()
+        void client.invalidateQueries({ queryKey: ['todo', 1] })
+        void client.refetchQueries({ queryKey: ['todo', 1] })
+        fixture.detectChanges()
+        value.set(2)
+        fixture.detectChanges()
+        value.set(1)
+        fixture.detectChanges()
+
+        expect(asked).toEqual([1, 1, 2])
+        expect(result.data()).toBe('todo 1')
+        expect(result.isRefetchError()).toBe(true)
+
+        down = false
+        void result.refetch()
+
+        expect(result.isSuccess()).toBe(true)
+      })
+
+      it("doesn't refetch the data on an invalidation while any component shows it with 'static', even a disabled one", () => {
+        const queryFn = answers()
+
+        mountHost(() => [
+          injectQuery(() => ({ queryKey: ['todos'], queryFn })),
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: 'static',
+          })),
+          injectQuery(() => ({ queryKey: ['report'], queryFn })),
+          injectQuery(() => ({
+            queryKey: ['report'],
+            queryFn,
+            staleTime: 'static',
+            enabled: false,
+          })),
+        ])
+
+        queryFn.calls.reset()
+        void client.invalidateQueries()
+
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      it('still refetches the data when the user comes back, for a component that shows it with a number of ms', () => {
+        const queryFn = answers()
+        const { fixture } = mountHost(() => [
+          injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: 'static',
+          })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn })),
+        ])
+
+        queryFn.calls.reset()
+        leaveAndComeBack()
+        fixture.detectChanges()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe('as a function of the query', () => {
+      type Order = { status: 'open' | 'closed' }
+
+      it('is asked with the query, and goes by its answer', () => {
+        const queryFn = answers()
+        const staleTime = jasmine
+          .createSpy('staleTime')
+          .and.returnValue('static')
+
+        mount(() => ({
+          queryKey: ['todos'],
+          queryFn,
+          meta: { source: 'component' },
+          staleTime,
+        }))
+        void client.invalidateQueries({ queryKey: ['todos'] })
+
+        expect(staleTime).toHaveBeenCalledWith({
+          queryKey: ['todos'],
+          queryHash: '["todos"]',
+          state: client.getQueryState(['todos']),
+          meta: { source: 'component' },
+        })
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it("isn't asked while the query has no data: a key switch, the user coming back and query() fetch it without asking", () => {
+        const staleTime = jasmine
+          .createSpy('staleTime')
+          .and.returnValue('static')
+        const queryFn = jasmine
+          .createSpy('queryFn')
+          .and.returnValue(throwError(() => new Error('down')))
+        const { fixture, value } = mount(
+          (id) => ({
+            queryKey: ['todo', id()],
+            queryFn,
+            retry: false,
+            staleTime,
+          }),
+          1,
+        )
+
+        value.set(2)
+        fixture.detectChanges()
+        leaveAndComeBack()
+        fixture.detectChanges()
+        client
+          .query({ queryKey: ['todo', 3], queryFn, staleTime })
+          .catch(() => undefined)
+
+        // Todo 1, then 2 on the switch and again when the user comes back,
+        // then 3 for query().
+        expect(queryFn).toHaveBeenCalledTimes(4)
+        expect(staleTime).not.toHaveBeenCalled()
+      })
+
+      it("lets each query's data say how long it stays fresh, such as an order that's closed", () => {
+        const closed = jasmine
+          .createSpy<() => Observable<Order>>('closed')
+          .and.returnValue(of({ status: 'closed' }))
+        const open = jasmine
+          .createSpy<() => Observable<Order>>('open')
+          .and.returnValue(of({ status: 'open' }))
+        const staleTime = ({ state }: QuerySnapshot<Order>) =>
+          state.data?.status === 'closed' ? 'static' : 0
+
+        client.setQueryData<Order>(['order', 1], { status: 'closed' })
+        client.setQueryData<Order>(['order', 2], { status: 'open' })
+        mountHost(() => [
+          injectQuery(() => ({
+            queryKey: ['order', 1],
+            queryFn: closed,
+            staleTime,
+          })),
+          injectQuery(() => ({
+            queryKey: ['order', 2],
+            queryFn: open,
+            staleTime,
+          })),
+        ])
+
+        // The open order refetches when its component starts, the closed one
+        // doesn't.
+        expect(closed).not.toHaveBeenCalled()
+        expect(open).toHaveBeenCalledTimes(1)
+
+        void client.invalidateQueries({ queryKey: ['order'] })
+
+        expect(closed).not.toHaveBeenCalled()
+        expect(open).toHaveBeenCalledTimes(2)
+      })
+
+      it('takes one from withDefaultOptions, asked for each query', () => {
+        reprovide(
+          provideQueryClient(
+            withDefaultOptions({
+              queries: {
+                // Countries don't change while the app runs.
+                staleTime: ({ queryKey }) =>
+                  queryKey[0] === 'countries' ? 'static' : 0,
+              },
+            }),
+          ),
+        )
+
+        const countries = answers()
+        const todos = answers()
+
+        mountHost(() => [
+          injectQuery(() => ({ queryKey: ['countries'], queryFn: countries })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: todos })),
+        ])
+        void client.invalidateQueries()
+
+        expect(countries).toHaveBeenCalledTimes(1)
+        expect(todos).toHaveBeenCalledTimes(2)
+      })
+
+      it("counts a function that throws as one that says 'static', so an invalidation still refetches the other queries, and doesn't throw", () => {
+        let throws = false
+        const broken = answers()
+        const todos = answers()
+
+        mountHost(() => [
+          // The first query in the cache, so the invalidation comes to it
+          // first.
+          injectQuery(() => ({
+            queryKey: ['broken'],
+            queryFn: broken,
+            staleTime: () => {
+              if (throws) throw new TypeError('broken')
+
+              return 0
+            },
+          })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: todos })),
+        ])
+
+        throws = true
+
+        expect(() => void client.invalidateQueries()).not.toThrow()
+        expect(broken).toHaveBeenCalledTimes(1)
+        expect(todos).toHaveBeenCalledTimes(2)
+      })
+
+      it('hands what it throws to Angular when a component starts showing cached data, and fetches nothing', () => {
+        cache()
+
+        const error = new TypeError('broken')
+        const queryFn = answers()
+
+        expect(() =>
+          mount(() => ({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: (): never => {
+              throw error
+            },
+          })),
+        ).toThrow(error)
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      it('hands what it throws to Angular on a key switch to cached data and once the options turn enabled on, and fetches nothing', () => {
+        cache(['todo', 2])
+
+        const error = new TypeError('broken')
+        const enabled = signal(true)
+        const queryFn = answers()
+        const { fixture, value } = mount(
+          (id) => ({
+            queryKey: ['todo', id()],
+            queryFn,
+            enabled: enabled(),
+            staleTime: (): never => {
+              throw error
+            },
+          }),
+          1,
+        )
+
+        expect(() => {
+          value.set(2)
+          fixture.detectChanges()
+        }).toThrow(error)
+
+        enabled.set(false)
+        fixture.detectChanges()
+
+        expect(() => {
+          enabled.set(true)
+          fixture.detectChanges()
+        }).toThrow(error)
+        // Only the load of todo 1, which had no data to ask about.
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it("hands what it throws as the user or the network comes back to the app's ErrorHandler, and still refetches the other queries", () => {
+        const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        const error = new TypeError('broken')
+        let throws = false
+        const broken = answers()
+        const todos = answers()
+        const { fixture } = mountHost(() => [
+          injectQuery(() => ({
+            queryKey: ['broken'],
+            queryFn: broken,
+            staleTime: () => {
+              if (throws) throw error
+
+              return 0
+            },
+          })),
+          injectQuery(() => ({ queryKey: ['todos'], queryFn: todos })),
+        ])
+
+        throws = true
+        leaveAndComeBack()
+        goOfflineAndBack()
+        fixture.detectChanges()
+
+        expect(handleError.calls.allArgs()).toEqual([[error], [error]])
+        expect(broken).toHaveBeenCalledTimes(1)
+        expect(todos).toHaveBeenCalledTimes(3)
+      })
     })
   })
 
