@@ -1,16 +1,30 @@
-import { DestroyRef, inject, signal, untracked } from '@angular/core'
+import {
+  DestroyRef,
+  type WritableSignal,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core'
 import { Subject } from 'rxjs'
+
+// An entry, and the signal that tells whoever found it through findEntry()
+// that it has left the cache. It turns true once, on removal: a key that
+// comes back gets a new slot.
+type Slot<TEntry> = { entry: TEntry; removed: WritableSignal<boolean> }
 
 /** @internal */
 export abstract class Cache<TEntry, TEvent> {
-  readonly #entries = signal<TEntry[]>([])
+  readonly #slots = new Map<string, Slot<TEntry>>()
 
-  // Reactive snapshot of all entries; updated on add/remove/clear so that
-  // findAll() (and its computed consumers like isFetching) react to the
-  // collection. Protected: only subclasses read it, never external code.
-  protected readonly entries = this.#entries.asReadonly()
+  // Changes when an entry is added or removed, and on notifyLater(): only the
+  // change matters, not the number. entries() depends on it, and so does
+  // findEntry() for a key with no entry.
+  readonly #version = signal(0)
 
-  readonly #entriesMap = new Map<string, TEntry>()
+  // The list that entries() gives, built on the first read after a change and
+  // dropped on the next change, so that it doesn't keep a removed entry.
+  #list: TEntry[] | null = null
+
   readonly #events = new Subject<TEvent>()
 
   // What emit() reports, for the client to hand out: an Observable, which
@@ -25,21 +39,27 @@ export abstract class Cache<TEntry, TEvent> {
   }
 
   getAll(): TEntry[] {
-    return Array.from(this.#entriesMap.values())
+    const all: TEntry[] = []
+
+    // A loop: Array.from() with a map function is several times slower.
+    for (const slot of this.#slots.values()) all.push(slot.entry)
+
+    return all
   }
 
   clear(): void {
-    this.#entriesMap.clear()
-    this.#sync()
+    this.#slots.forEach((slot) => slot.removed.set(true))
+    this.#slots.clear()
+    this.#notify()
   }
 
-  // Updates the snapshot again once the current computation is over, in a
-  // microtask. An entry added in the middle of a computation is in the
-  // snapshot at once, but a computed that read the snapshot earlier in that
+  // Tells the readers of entries() again once the current computation is
+  // over, in a microtask. An entry added in the middle of a computation is
+  // in entries() at once, but a computed that read entries() earlier in that
   // computation doesn't hear of it: it only starts listening once its
-  // computation is done. The second update reaches it.
+  // computation is done. The second notice reaches it.
   notifyLater(): void {
-    queueMicrotask(() => this.#sync())
+    queueMicrotask(() => this.#notify())
   }
 
   /**
@@ -51,26 +71,60 @@ export abstract class Cache<TEntry, TEvent> {
     untracked(() => this.#events.next(event))
   }
 
+  // All entries, read reactively: a computed that calls findAll(), such as the
+  // one injectIsFetching() returns, re-runs when an entry is added or removed.
+  // Protected: only subclasses read it, never external code.
+  protected entries(): TEntry[] {
+    this.#version()
+
+    return (this.#list ??= this.getAll())
+  }
+
   protected addEntry(key: string, entry: TEntry): TEntry {
-    this.#entriesMap.set(key, entry)
-    this.#sync()
+    this.#slots.set(key, { entry, removed: signal(false) })
+    this.#notify()
 
     return entry
   }
 
   protected getEntry(key: string): TEntry | undefined {
-    return this.#entriesMap.get(key)
+    return this.#slots.get(key)?.entry
+  }
+
+  // Like getEntry(), but reactive: a computed or an effect that calls it
+  // re-runs once the entry it got leaves the cache or, if it got none, when
+  // any entry is added or removed. So with N queries on screen, each with an
+  // entry for its key, an entry added or removed re-runs only the readers of
+  // its key, not all N. It reads `removed` only to subscribe: while the slot
+  // is in the cache, it's false.
+  protected findEntry(key: string): TEntry | undefined {
+    const slot = this.#slots.get(key)
+
+    if (!slot) {
+      this.#version()
+
+      return undefined
+    }
+
+    slot.removed()
+
+    return slot.entry
   }
 
   protected removeEntry(key: string): boolean {
-    const removed = this.#entriesMap.delete(key)
+    const slot = this.#slots.get(key)
 
-    if (removed) this.#sync()
+    if (!slot) return false
 
-    return removed
+    this.#slots.delete(key)
+    slot.removed.set(true)
+    this.#notify()
+
+    return true
   }
 
-  #sync(): void {
-    this.#entries.set(Array.from(this.#entriesMap.values()))
+  #notify(): void {
+    this.#list = null
+    this.#version.update((version) => version + 1)
   }
 }

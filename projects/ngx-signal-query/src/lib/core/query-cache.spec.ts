@@ -59,6 +59,58 @@ describe('QueryCache', () => {
 
       expect(found()).toBeUndefined()
     })
+
+    it("updates a computed as the key's entry is removed, then a new one is added and removed", () => {
+      const first = cache.getOrCreate(['x'], gcTime)
+      const found = computed(() => cache.find(['x']))
+
+      expect(found()).toBe(first)
+
+      cache.remove(first)
+
+      expect(found()).toBeUndefined()
+
+      const second = cache.getOrCreate(['x'], gcTime)
+
+      expect(found()).toBe(second)
+
+      cache.remove(second)
+
+      expect(found()).toBeUndefined()
+    })
+
+    it("updates a computed as clear() drops the key's entry", () => {
+      const query = cache.getOrCreate(['x'], gcTime)
+      const found = computed(() => cache.find(['x']))
+
+      expect(found()).toBe(query)
+
+      cache.clear()
+
+      expect(found()).toBeUndefined()
+    })
+
+    // An extra run finds the same entry, so only the count shows it.
+    it("doesn't re-run a computed as another key's entry is added and removed", () => {
+      const query = cache.getOrCreate(['x'], gcTime)
+      let runs = 0
+      const found = computed(() => {
+        runs++
+
+        return cache.find(['x'])
+      })
+
+      expect(found()).toBe(query)
+
+      const other = cache.getOrCreate(['y'], gcTime)
+
+      expect(found()).toBe(query)
+
+      cache.remove(other)
+
+      expect(found()).toBe(query)
+      expect(runs).toBe(1)
+    })
   })
 
   describe('findAll', () => {
@@ -76,6 +128,20 @@ describe('QueryCache', () => {
       const found = cache.findAll({ queryKey: ['todos'] })
 
       expect(found.map((q) => q.key)).toEqual([['todos'], ['todos', 1]])
+    })
+
+    it('updates a computed as a query is added and removed', () => {
+      const keys = computed(() => cache.findAll().map((query) => query.key))
+
+      expect(keys()).toEqual([['todos'], ['todos', 1], ['users']])
+
+      const query = cache.getOrCreate(['posts'], gcTime)
+
+      expect(keys()).toEqual([['todos'], ['todos', 1], ['users'], ['posts']])
+
+      cache.remove(query)
+
+      expect(keys()).toEqual([['todos'], ['todos', 1], ['users']])
     })
 
     it('matches only the exact key with exact: true', () => {

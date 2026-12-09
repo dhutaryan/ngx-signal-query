@@ -241,7 +241,7 @@ export function createQueryObserver<
   // initialData of `options` (see applyInitialData). `options` are those
   // that the effects go by, unless a fetch made on the observer's behalf
   // passes the live ones that it fetches with, like asObserver and the poll
-  // do. It writes signals (the cache's entries, the query's state, `since`),
+  // do. It writes signals (the cache's #version, the query's state, `since`),
   // so callers run it untracked: reached from a computed, a tracked write
   // throws NG0600.
   //

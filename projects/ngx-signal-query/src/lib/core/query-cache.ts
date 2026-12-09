@@ -117,15 +117,15 @@ export class QueryCache extends Cache<
   }
 
   /**
-   * Like get(), but reactive, as findAll() is: a computed or an effect that
-   * calls it re-runs when an entry is added or removed.
+   * Like get(), but reactive: a computed or an effect that calls it re-runs
+   * when the key's query comes or goes (see findEntry()).
    */
   find<TData, TError = Error, TQueryFnData = TData>(
     key: QueryKey,
   ): Query<TData, TError, TQueryFnData> | undefined {
-    this.entries()
-
-    return this.get<TData, TError, TQueryFnData>(key)
+    return this.findEntry(hashKey(key)) as
+      | Query<TData, TError, TQueryFnData>
+      | undefined
   }
 
   findAll<TData = unknown>(
