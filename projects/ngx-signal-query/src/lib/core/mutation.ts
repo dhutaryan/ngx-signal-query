@@ -62,7 +62,12 @@ export type MutationFilters = {
  * callback gets, and the source of what the signals of
  * {@link injectMutation} show for its latest run.
  */
-export type MutationState<TData, TError, TVariables, TContext> = {
+export type MutationState<
+  TData = unknown,
+  TError = unknown,
+  TVariables = unknown,
+  TContext = unknown,
+> = {
   /** The run's {@link MutationStatus}. */
   status: MutationStatus
   /** Data the run resolved with, or `undefined`. */
@@ -107,7 +112,12 @@ type Outcome<TData, TError> =
  * hooks after it still run. Only a failing `onMutate` fails the mutation,
  * before the write is sent.
  */
-export type MutationOptions<TData, TError, TVariables, TContext> = {
+export type MutationOptions<
+  TData = unknown,
+  TError = Error,
+  TVariables = void,
+  TContext = unknown,
+> = {
   /**
    * Performs the write; receives `mutate()`'s argument. Returns
    * `Observable`/`Promise`. With zone.js, it runs outside Angular's zone, as
@@ -220,7 +230,12 @@ export type MutationSnapshot<
  * promise rejects with, goes to the app's `ErrorHandler`: the outcome and the
  * other callbacks stay as they are.
  */
-export type MutateOptions<TData, TError, TVariables, TContext = unknown> = {
+export type MutateOptions<
+  TData = unknown,
+  TError = Error,
+  TVariables = void,
+  TContext = unknown,
+> = {
   /** Called with the data, the variables and the context. */
   onSuccess?: (
     data: TData,
@@ -245,18 +260,37 @@ export type MutateOptions<TData, TError, TVariables, TContext = unknown> = {
   ) => unknown
 }
 
+// What mutate() and mutateAsync() take: the variables, and the callbacks of
+// the call. The variables can be left out when undefined fits them, such as
+// for a mutationFn whose parameter is optional. Not exported, so that the
+// API docs don't list it as a type of its own.
+type MutateArgs<TData, TError, TVariables, TContext> =
+  undefined extends TVariables
+    ? [
+        variables?: TVariables,
+        options?: MutateOptions<TData, TError, TVariables, TContext>,
+      ]
+    : [
+        variables: TVariables,
+        options?: MutateOptions<TData, TError, TVariables, TContext>,
+      ]
+
 /** Reactive result returned by {@link injectMutation}; state fields are signals. */
-export type MutationResult<TData, TError, TVariables, TContext = unknown> = {
+export type MutationResult<
+  TData = unknown,
+  TError = Error,
+  TVariables = void,
+  TContext = unknown,
+> = {
   /**
    * Triggers the mutation with the given variables. A second argument adds
    * callbacks for this call alone (see {@link MutateOptions}). A failed write
    * doesn't throw: it shows in the signals. If the options function throws,
-   * this throws its error before anything is sent.
+   * this throws its error before anything is sent. The variables can be left
+   * out when `undefined` fits them, such as for a `mutationFn` whose parameter
+   * is optional.
    */
-  mutate: (
-    variables: TVariables,
-    options?: MutateOptions<TData, TError, TVariables, TContext>,
-  ) => void
+  mutate: (...args: MutateArgs<TData, TError, TVariables, TContext>) => void
   /**
    * Triggers the mutation as `mutate()` does, and returns a promise of that
    * run: it resolves with the data once the last hook is done, or rejects
@@ -268,8 +302,7 @@ export type MutationResult<TData, TError, TVariables, TContext = unknown> = {
    * does, rather than returning a rejected promise.
    */
   mutateAsync: (
-    variables: TVariables,
-    options?: MutateOptions<TData, TError, TVariables, TContext>,
+    ...args: MutateArgs<TData, TError, TVariables, TContext>
   ) => Promise<TData>
   /**
    * Resets the state to `idle`. It forgets the result and doesn't stop the

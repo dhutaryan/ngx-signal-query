@@ -12,7 +12,6 @@ import {
 
 import { QueryClient } from './query-client'
 import {
-  type MutateOptions,
   type Mutation,
   type MutationKey,
   type MutationOptions,
@@ -197,8 +196,9 @@ export function injectMutation<
     // Starts a run for mutate() and mutateAsync(), makes it the run the
     // signals below follow, and returns its promise.
     const start = (
-      variables: TVariables,
-      callbacks?: MutateOptions<TData, TError, TVariables, TContext>,
+      ...[variables, callbacks]: Parameters<
+        MutationResult<TData, TError, TVariables, TContext>['mutate']
+      >
     ): Promise<TData> =>
       untracked(() => {
         // Options are read per call, so a signal used in them stays live.
@@ -226,7 +226,10 @@ export function injectMutation<
         // they're called only if, once the run lands, the host is still there
         // and still shows the key that the call was made for. The hooks run
         // either way: they keep the cache in step with the server.
-        return run.execute(variables, () => {
+        //
+        // A call may leave the variables out only when undefined fits them
+        // (see MutateArgs), so they're a TVariables either way.
+        return run.execute(variables as TVariables, () => {
           // A call without callbacks has nothing to check, so the options
           // aren't read again for it.
           if (!callbacks || destroyed) return undefined
@@ -240,8 +243,8 @@ export function injectMutation<
     return {
       // The outcome shows in the signals; a failure mustn't surface as an
       // unhandled rejection too.
-      mutate: (variables, callbacks) => {
-        start(variables, callbacks).catch(() => undefined)
+      mutate: (...args) => {
+        start(...args).catch(() => undefined)
       },
       mutateAsync: start,
       reset: () => untracked(forget),

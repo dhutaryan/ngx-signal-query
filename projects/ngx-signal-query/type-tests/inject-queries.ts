@@ -6,6 +6,7 @@ import {
   keepPreviousData,
   queryOptions,
   type FetchStatus,
+  type InjectQueriesOptions,
   type QueryKey,
 } from 'ngx-signal-query'
 
@@ -59,6 +60,21 @@ const todoQuery = (id: number) =>
 const fromDefinitions = injectQueries(() => ({ queries: ids.map(todoQuery) }))
 
 expectTypeOf(fromDefinitions()[0].data()).toEqualTypeOf<Todo | undefined>()
+
+// The list may be read-only, such as definitions kept `as const` or a
+// ReadonlyArray, and so may that of options typed InjectQueriesOptions.
+const pinned = [todoQuery(1), todoQuery(2)] as const
+const fromPinned = injectQueries(() => ({ queries: pinned }))
+
+expectTypeOf(fromPinned()[0].data()).toEqualTypeOf<Todo | undefined>()
+
+declare const shown: ReadonlyArray<ReturnType<typeof todoQuery>>
+
+injectQueries(() => ({ queries: shown }))
+
+const pinnedOptions: InjectQueriesOptions<Todo> = { queries: pinned }
+
+injectQueries(() => pinnedOptions)
 
 // refetchOnMount and retryOnMount
 

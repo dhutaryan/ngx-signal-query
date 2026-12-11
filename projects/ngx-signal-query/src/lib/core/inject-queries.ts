@@ -23,7 +23,7 @@ export interface InjectQueriesOptions<TData, TError = Error> {
    * evaluations: queries are matched to the previous set by `queryKey`, so a
    * new key starts a query and a missing key ends one.
    */
-  queries: Array<QueryOptions<TData, TError>>
+  queries: ReadonlyArray<QueryOptions<TData, TError>>
 }
 
 // A query kept alive by injectQueries: its observer, and the signal that
@@ -130,7 +130,7 @@ export function injectQueries<TData, TError = Error>(
   // left over is destroyed. Duplicate keys are paired up one-to-one in order,
   // so an entry keeps its rank among the entries of its key while it lives.
   const sync = (
-    queries: Array<QueryOptions<TData, TError>>,
+    queries: ReadonlyArray<QueryOptions<TData, TError>>,
   ): Array<QueryResult<TData, TError>> => {
     const pool = new Map<string, Array<Entry<TData, TError>>>()
     // How many queries of each key the list has had so far.

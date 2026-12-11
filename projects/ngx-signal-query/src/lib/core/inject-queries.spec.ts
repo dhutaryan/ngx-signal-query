@@ -656,16 +656,14 @@ describe('injectQueries', () => {
     it('follows a list whose array of queries changes in place', () => {
       // The options kept in a signal: adding a todo pushes it into their
       // array, and the options object around it is new.
-      const options = signal<InjectQueriesOptions<string>>({
-        queries: [{ queryKey: ['todo', 1], queryFn: () => of('todo-1') }],
-      })
+      const queries: Array<QueryOptions<string>> = [
+        { queryKey: ['todo', 1], queryFn: () => of('todo-1') },
+      ]
+      const options = signal<InjectQueriesOptions<string>>({ queries })
       const { fixture, results } = mount(() => options())
 
       options.update((current) => {
-        current.queries.push({
-          queryKey: ['todo', 2],
-          queryFn: () => of('todo-2'),
-        })
+        queries.push({ queryKey: ['todo', 2], queryFn: () => of('todo-2') })
 
         return { ...current }
       })

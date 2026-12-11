@@ -520,7 +520,7 @@ export class QueryClient {
    *       .getQueryData<Todo[]>(['todos', 'list'])
    *       ?.find((todo) => todo.id === this.id()),
    *   initialDataUpdatedAt: () =>
-   *     this.#client.getQueryState(['todos', 'list'])?.dataUpdatedAt ?? 0,
+   *     this.#client.getQueryState(['todos', 'list'])?.dataUpdatedAt,
    * }))
    * ```
    */
