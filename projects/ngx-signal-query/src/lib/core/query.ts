@@ -315,13 +315,14 @@ export function fetchArgsOf<TData, TError, TQueryFnData = TData>(
 /**
  * Seeds a query that has no data yet with the initialData its options give,
  * so it shows as 'success' at once: a new query ('pending'), or one whose
- * fetch failed before it had any data ('error'). Without an
+ * fetch failed before it had any data ('error'). Without a time from
  * initialDataUpdatedAt, the seed counts as fetched right now, so staleTime
  * applies to it like it does to any other data: a staleTime of 0 still means
- * "stale at once". A function that gives undefined has nothing to seed, and
- * the query loads like it would without one; the function is asked again on
- * each call while the query has no data, and seeds it once it gives data.
- * Nothing fetched the seed, so it doesn't count in QueryState.dataUpdateCount.
+ * "stale at once". An initialData function that gives undefined has nothing
+ * to seed, and the query loads like it would without one; the function is
+ * asked again on each call while the query has no data, and seeds it once it
+ * gives data. Nothing fetched the seed, so it doesn't count in
+ * QueryState.dataUpdateCount.
  *
  * @internal
  */
@@ -344,9 +345,9 @@ export function applyInitialData<TData, TError, TQueryFnData>(
   const updatedAt =
     typeof initialDataUpdatedAt === 'function'
       ? initialDataUpdatedAt()
-      : (initialDataUpdatedAt ?? Date.now())
+      : initialDataUpdatedAt
 
-  query.setData(data, { updatedAt, seed: true })
+  query.setData(data, { updatedAt: updatedAt ?? Date.now(), seed: true })
 }
 
 /**

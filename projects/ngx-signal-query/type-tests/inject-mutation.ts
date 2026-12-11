@@ -1,5 +1,5 @@
-// Type tests for the callbacks a call of mutate() or mutateAsync() takes:
-// compiled by `pnpm test:types`, never run.
+// Type tests for what a call of mutate() or mutateAsync() takes, its
+// variables and its callbacks: compiled by `pnpm test:types`, never run.
 import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { expectTypeOf } from 'expect-type'
 import {
@@ -119,6 +119,41 @@ expectTypeOf(refresh.mutateAsync(undefined, {})).toEqualTypeOf<
   Promise<number>
 >()
 
+// Variables that may be undefined can be left out too, such as those of a
+// mutationFn whose parameter is optional: the call passes undefined on.
+const addTodo = injectMutation(() => ({
+  mutationFn: (title?: string) => http.post<Todo>('/api/todos', { title }),
+}))
+
+addTodo.mutate()
+addTodo.mutate('Buy milk')
+addTodo.mutate(undefined, {
+  onSuccess: (_todo, title) => {
+    expectTypeOf(title).toEqualTypeOf<string | undefined>()
+  },
+})
+expectTypeOf(addTodo.mutateAsync()).toEqualTypeOf<Promise<Todo>>()
+
+// So can variables typed unknown, as type arguments may give them.
+const touch = injectMutation<Todo, Error, unknown>(() => ({
+  mutationFn: () => http.post<Todo>('/api/todos/touch', null),
+}))
+
+touch.mutate()
+
+// A function that forwards the variables, whatever their type, still
+// compiles.
+const saveWith = <TVariables>(
+  mutation: MutationResult<Todo, Error, TVariables>,
+  variables: TVariables,
+): Promise<Todo> => {
+  mutation.mutate(variables)
+
+  return mutation.mutateAsync(variables)
+}
+
+void saveWith(rename, change)
+
 // A field typed with three type arguments, as one written before the
 // context type was added, still takes a result with a context: its
 // callbacks get the context as unknown.
@@ -155,3 +190,21 @@ rename.mutate(change, { onSuccess: (data: Todo & { done: boolean }) => data })
 // onMutate belongs to the mutation's options, not to a call.
 // @ts-expect-error: a call takes onSuccess, onError and onSettled only
 rename.mutate(change, { onMutate: () => undefined })
+
+// Variables that can't be undefined can't be left out.
+// @ts-expect-error: the variables are a Change
+rename.mutate()
+// @ts-expect-error: mutateAsync() needs them too
+void rename.mutateAsync()
+
+const restore = injectMutation(() => ({
+  mutationFn: (title: string | null) =>
+    http.post<Todo>('/api/todos', { title }),
+}))
+
+// @ts-expect-error: only undefined can be left out, not null
+restore.mutate()
+
+// An optional parameter lets a call leave the variables out, not pass null.
+// @ts-expect-error: the title is a string or undefined
+addTodo.mutate(null)

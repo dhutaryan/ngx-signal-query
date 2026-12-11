@@ -66,7 +66,10 @@ export type QueryFunctionContext<TQueryKey extends QueryKey = QueryKey> = {
  * the query's key and an abort signal (see {@link QueryFunctionContext}); a
  * function that needs neither can take no parameters.
  */
-export type QueryFunction<TData, TQueryKey extends QueryKey = QueryKey> = {
+export type QueryFunction<
+  TData = unknown,
+  TQueryKey extends QueryKey = QueryKey,
+> = {
   // Declared as a method, whose parameter is checked both ways, unlike a
   // function's: a definition whose key has a narrower type, as
   // queryOptions() infers it (`string[]`, or a tuple with `as const`), still
@@ -100,7 +103,7 @@ export type InfiniteQueryFunctionContext<
  * them can take no parameters.
  */
 export type InfiniteQueryFunction<
-  TPage,
+  TPage = unknown,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 > = {
@@ -151,7 +154,7 @@ export type GetPreviousPageParamFunction<TPageParam, TPage = unknown> = (
  * how the params of the pages around those it holds are found, and how many
  * pages it keeps.
  */
-export interface InfinitePageOptions<TPage, TPageParam> {
+export interface InfinitePageOptions<TPage = unknown, TPageParam = unknown> {
   /**
    * The param the first page is fetched with while the query holds no
    * pages. Once it holds some, a refetch starts from the first page's own
@@ -215,7 +218,7 @@ export type FetchMeta = {
  * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names;
  * four older names stay, deprecated, until 2.0.
  */
-export interface QueryState<TData, TError = Error> {
+export interface QueryState<TData = unknown, TError = Error> {
   /** Last successfully resolved data, or `undefined` before the first success. */
   data: TData | undefined
   /**
@@ -366,7 +369,7 @@ export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
  * Computes placeholder data from the previous query's data (e.g. the page
  * shown before a key change). Return `undefined` to show no placeholder.
  */
-export type PlaceholderDataFunction<TData> = (
+export type PlaceholderDataFunction<TData = unknown> = (
   previousData: TData | undefined,
 ) => TData | undefined
 
@@ -377,8 +380,8 @@ export type PlaceholderDataFunction<TData> = (
  * these.
  */
 export type StaleTimeValue<
-  TData,
-  TError,
+  TData = unknown,
+  TError = unknown,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -402,8 +405,8 @@ export type StaleTimeValue<
  * the query, and the signals it reads are tracked.
  */
 export type RefetchIntervalValue<
-  TData,
-  TError,
+  TData = unknown,
+  TError = unknown,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -423,8 +426,8 @@ export type RefetchIntervalValue<
  * gets the query (see {@link QuerySnapshot}) and gives one of these.
  */
 export type RefetchOnValue<
-  TData,
-  TError,
+  TData = unknown,
+  TError = unknown,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -448,8 +451,8 @@ export type RetryOnMountValue<TData, TError> = QueryBooleanOption<TData, TError>
  * {@link QuerySnapshot}) and gives one of these.
  */
 export type QueryBooleanOption<
-  TData,
-  TError,
+  TData = unknown,
+  TError = unknown,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -540,7 +543,7 @@ export type MutationMeta = Register extends {
 
 /** Configuration for a query, passed to {@link injectQuery} / {@link queryOptions}. */
 export type QueryOptions<
-  TData,
+  TData = unknown,
   TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > = {
@@ -666,8 +669,12 @@ export type QueryOptions<
    * not a wider `data()`.
    */
   placeholderData?: NoInfer<TData> | PlaceholderDataFunction<NoInfer<TData>>
-  /** Timestamp (ms) for `initialData`; older data is considered stale. */
-  initialDataUpdatedAt?: number | (() => number)
+  /**
+   * Timestamp (ms) for `initialData`; older data is considered stale. A
+   * function may give `undefined`: the seed then counts as fetched now, as
+   * without this option.
+   */
+  initialDataUpdatedAt?: number | (() => number | undefined)
   /**
    * Whether new data keeps the parts of the cached data that didn't change,
    * so `data()` keeps its reference when a refetch brings the same data.
@@ -715,7 +722,7 @@ export type QueryOptions<
  *   with.
  */
 export type DefinedInitialDataOptions<
-  TData,
+  TData = unknown,
   TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > = QueryOptions<TData, TError, TQueryKey> & {
@@ -752,7 +759,7 @@ export type DefaultedQueryOptions<
 }
 
 /** Reactive result returned by {@link injectQuery}; every field is a signal. */
-export type QueryResult<TData, TError = Error> = {
+export type QueryResult<TData = unknown, TError = Error> = {
   /**
    * Last resolved data, or `undefined` before the first success. It keeps its
    * reference while refetches bring the same data (see `structuralSharing`).
@@ -902,7 +909,7 @@ export type QueryResult<TData, TError = Error> = {
  */
 // Omit, not an intersection with QueryResult: data would then be both
 // signals, and calling it gives the first one's type, TData | undefined.
-export type DefinedQueryResult<TData, TError = Error> = Omit<
+export type DefinedQueryResult<TData = unknown, TError = Error> = Omit<
   QueryResult<TData, TError>,
   'data'
 > & {
@@ -921,7 +928,7 @@ export type DefinedQueryResult<TData, TError = Error> = Omit<
  * {@link InfiniteData}), and how it pages (see {@link InfinitePageOptions}).
  */
 export type InfiniteQueryOptions<
-  TPage,
+  TPage = unknown,
   TError = Error,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
@@ -972,7 +979,7 @@ export type DefinedInitialDataInfiniteOptions<
  * pages around them. Every field but the functions is a signal.
  */
 export type InfiniteQueryResult<
-  TPage,
+  TPage = unknown,
   TError = Error,
   TPageParam = unknown,
 > = QueryResult<InfiniteData<TPage, TPageParam>, TError> & {
@@ -1039,7 +1046,7 @@ export type InfiniteQueryResult<
 // Omit, like DefinedQueryResult: an intersection would give data() the type
 // TData | undefined.
 export type DefinedInfiniteQueryResult<
-  TPage,
+  TPage = unknown,
   TError = Error,
   TPageParam = unknown,
 > = Omit<InfiniteQueryResult<TPage, TError, TPageParam>, 'data'> & {

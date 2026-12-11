@@ -104,7 +104,7 @@ initialData: () =>
     ?.find((todo) => todo.id === this.todoId()),
 
 initialDataUpdatedAt: () =>
-  this.#client.getQueryState(['todos', 'list'])?.dataUpdatedAt ?? 0,
+  this.#client.getQueryState(['todos', 'list'])?.dataUpdatedAt,
 ```
 
 Now the detail query only refetches if the list data was itself stale. If the list was fetched two seconds ago and `staleTime` is a minute, no request is made at all.

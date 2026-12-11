@@ -4810,11 +4810,18 @@ describe('injectQuery', () => {
           initialData: 1,
           initialDataUpdatedAt: () => seededAt - 30_000,
         })),
+        undatedByFunction: injectQuery(() => ({
+          queryKey: ['undated-by-function'],
+          queryFn: () => new Subject<number>(),
+          initialData: 1,
+          initialDataUpdatedAt: () => undefined,
+        })),
       }))
 
       expect(created.seeded.dataUpdatedAt()).toBe(seededAt)
       expect(created.dated.dataUpdatedAt()).toBe(seededAt - 60_000)
       expect(created.datedByFunction.dataUpdatedAt()).toBe(seededAt - 30_000)
+      expect(created.undatedByFunction.dataUpdatedAt()).toBe(seededAt)
     }))
 
     // A seed whose time is unknown, say read with Number() from a setting

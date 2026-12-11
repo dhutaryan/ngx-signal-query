@@ -212,6 +212,27 @@ injectQuery(() => ({
   placeholderData: { id: 1 },
 }))
 
+// The time of a seed looked up in another query's list can come from that
+// query's state, which is undefined while the query isn't cached, so
+// initialDataUpdatedAt's function may return undefined. A seed that it gives
+// no time counts as fetched now, as one without initialDataUpdatedAt does.
+declare const cachedList: QueryState<Todo[]> | undefined
+
+injectQuery(() => ({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  initialData: () => cachedList?.data?.find((todo) => todo.id === id),
+  initialDataUpdatedAt: () => cachedList?.dataUpdatedAt,
+}))
+
+injectQuery(() => ({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  initialData: () => cachedList?.data?.find((todo) => todo.id === id),
+  // @ts-expect-error -- a time is a number of ms
+  initialDataUpdatedAt: () => new Date(),
+}))
+
 // placeholderData
 
 // keepPreviousData keeps the data type of queryFn.
