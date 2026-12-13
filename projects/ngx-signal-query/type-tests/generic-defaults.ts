@@ -106,7 +106,7 @@ expectTypeOf<DefinedInitialDataOptions>().toEqualTypeOf<
 >()
 expectTypeOf<QueryFunction>().toEqualTypeOf<QueryFunction<unknown, QueryKey>>()
 expectTypeOf<PlaceholderDataFunction>().toEqualTypeOf<
-  PlaceholderDataFunction<unknown>
+  PlaceholderDataFunction<unknown, unknown, QueryKey>
 >()
 
 // An option that takes a function of the query can be written once for any

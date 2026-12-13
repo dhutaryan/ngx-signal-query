@@ -9,6 +9,7 @@ import {
   withDefaultOptions,
   type DefinedQueryResult,
   type FetchStatus,
+  type PlaceholderDataFunction,
   type QueryBooleanOption,
   type QueryKey,
   type QueryResult,
@@ -268,6 +269,48 @@ const previous = injectQuery(() => ({
 }))
 
 expectTypeOf(previous.data()).toEqualTypeOf<Todo[] | undefined>()
+
+// It gets the query that data comes from too, with the key and error types of
+// the options, so it can keep the data only for the same filter.
+declare const status: () => 'open' | 'done'
+
+const filtered = injectQuery(() => ({
+  queryKey: ['todos', status(), 2],
+  queryFn: () => http.get<Todo[]>(`/api/todos?status=${status()}&page=2`),
+  placeholderData: (previousData, previousQuery) => {
+    expectTypeOf(previousQuery).toEqualTypeOf<
+      QuerySnapshot<Todo[], Error, Array<string | number>> | undefined
+    >()
+
+    return previousQuery?.queryKey[1] === status() ? previousData : undefined
+  },
+}))
+
+expectTypeOf(filtered.data()).toEqualTypeOf<Todo[] | undefined>()
+
+// A function written apart may take both parameters as required.
+const sameStatus = (
+  previousData: Todo[] | undefined,
+  previousQuery: QuerySnapshot<Todo[], Error> | undefined,
+) => (previousQuery?.queryKey[1] === status() ? previousData : undefined)
+
+injectQuery(() => ({
+  queryKey: ['todos', status()],
+  queryFn: () => http.get<Todo[]>(`/api/todos?status=${status()}`),
+  placeholderData: sameStatus,
+}))
+
+// One typed with the data alone leaves the error type to the query.
+const keepTodos: PlaceholderDataFunction<Todo[]> = (previousData) =>
+  previousData
+
+const kept = injectQuery(() => ({
+  queryKey: ['todos', status()],
+  queryFn: () => http.get<Todo[]>(`/api/todos?status=${status()}`),
+  placeholderData: keepTodos,
+}))
+
+expectTypeOf(kept.error()).toEqualTypeOf<Error | null>()
 
 // A placeholder that fits the data type is taken as it is.
 const preview = injectQuery(() => ({
@@ -789,6 +832,10 @@ const refetchTodo: RefetchOnValue<Todo, Error> = ({ state }) =>
   !state.data?.done
 const retryTodo: QueryBooleanOption<Todo, Error> = ({ state }) =>
   state.errorUpdateCount < 3
+const keepTodo: PlaceholderDataFunction<Todo, Error> = (
+  previousData,
+  previousQuery,
+) => (previousQuery?.state.error ? undefined : previousData)
 
 injectQuery(() => ({
   queryKey: ['todo', id] as const,
@@ -797,6 +844,7 @@ injectQuery(() => ({
 
     return http.get<Todo>(`/api/todos/${queryKey[1]}`)
   },
+  placeholderData: keepTodo,
   staleTime: staleTodo,
   refetchInterval: pollTodo,
   refetchOnMount: refetchTodo,

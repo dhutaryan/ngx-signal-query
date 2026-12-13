@@ -62,6 +62,26 @@ injectInfiniteQuery(() => ({
   placeholderData: keepPreviousData,
 }))
 
+// The placeholder function gets the query that the pages come from, with the
+// pages' type and the key's, so it can keep the results of a search while a
+// longer one loads.
+injectInfiniteQuery(() => ({
+  queryKey: ['todos', filter()] as const,
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?filter=${filter()}&cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  placeholderData: (previousData, previousQuery) => {
+    expectTypeOf(previousQuery?.state.data).toEqualTypeOf<
+      InfiniteData<TodoPage, number> | undefined
+    >()
+
+    return previousQuery && filter().startsWith(previousQuery.queryKey[1])
+      ? previousData
+      : undefined
+  },
+}))
+
 // A definition made with infiniteQueryOptions, spread with more options.
 const definition = infiniteQueryOptions({
   queryKey: ['todos', 'infinite'],

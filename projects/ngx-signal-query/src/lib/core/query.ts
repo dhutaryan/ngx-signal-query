@@ -546,8 +546,9 @@ export class Query<TData, TError = Error, TQueryFnData = TData> {
   }
 
   /**
-   * The query as it is now, as the app's callbacks, the cache's subscribers and
-   * the functions of staleTime, refetchOnWindowFocus and refetchOnReconnect get
+   * The query as it is now, as the app's callbacks, the cache's subscribers,
+   * the functions of staleTime, refetchOnWindowFocus and refetchOnReconnect,
+   * and the placeholderData function of a component that leaves the query get
    * it (see QuerySnapshot). It reads the state untracked: a component starts
    * showing the query from an effect, which mustn't come to depend on the
    * state that way.

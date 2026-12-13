@@ -311,12 +311,14 @@ export interface QueryState<TData = unknown, TError = Error> {
 /**
  * A query, as a cache callback (see {@link withQueryCache}), a cache event
  * (see {@link QueryClient.queryEvents}) and the functions of `enabled`,
- * `refetchInterval`, `refetchOnMount`, `refetchOnWindowFocus`,
- * `refetchOnReconnect`, `retryOnMount` and `staleTime` get it: its key and
- * the key's hash, its state, and the `meta` of the options that its latest
- * fetch ran with. A callback gets it as the fetch left it, an event as the
- * change left it, such a function as it is when asked, and what happens to
- * the query afterwards doesn't change it.
+ * `placeholderData`, `refetchInterval`, `refetchOnMount`,
+ * `refetchOnWindowFocus`, `refetchOnReconnect`, `retryOnMount` and
+ * `staleTime` get it: its key and the key's hash, its state, and the `meta`
+ * of the options that its latest fetch ran with. A callback gets it as the
+ * fetch left it, an event as the change left it, `placeholderData`'s function
+ * the last query with data that the component left, as it was then (see
+ * {@link PlaceholderDataFunction}), and any other such function as it is when
+ * asked. What happens to the query afterwards doesn't change it.
  */
 export type QuerySnapshot<
   TData = unknown,
@@ -329,7 +331,8 @@ export type QuerySnapshot<
   readonly queryHash: string
   /**
    * The query's state: for a callback, once the fetch ended, its outcome
-   * included; for an event, right after the change; for an option's
+   * included; for an event, right after the change; for `placeholderData`'s
+   * function, when the component left the query; for any other option's
    * function, when it's asked.
    */
   readonly state: Readonly<QueryState<TData, TError>>
@@ -366,12 +369,27 @@ export type InvalidateQueryFilters = QueryFilters & {
 export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
 
 /**
- * Computes placeholder data from the previous query's data (e.g. the page
- * shown before a key change). Return `undefined` to show no placeholder.
+ * Computes placeholder data from the query that the component showed before:
+ * the last one with data that it left, such as the previous page. It gets that
+ * query's data, and the query as the component left it (see
+ * {@link QuerySnapshot}), so it can keep the data only when it fits the new
+ * key: the rows of the same filter, but not those of another one. Both are
+ * `undefined` while there's no such query. Return `undefined` to show no
+ * placeholder.
  */
-export type PlaceholderDataFunction<TData = unknown> = (
-  previousData: TData | undefined,
-) => TData | undefined
+export type PlaceholderDataFunction<
+  TData = unknown,
+  TError = unknown,
+  TQueryKey extends QueryKey = QueryKey,
+> = {
+  // Declared as a method: see QueryBooleanOption. placeholderData wraps its
+  // types in NoInfer: neither form decides the query's data, error or key
+  // type.
+  option(
+    previousData: TData | undefined,
+    previousQuery?: QuerySnapshot<TData, TError, TQueryKey>,
+  ): TData | undefined
+}['option']
 
 /**
  * How long a query's data stays fresh (see `staleTime`): a number of ms, or
@@ -662,13 +680,20 @@ export type QueryOptions<
   initialData?: TData | (() => TData | undefined)
   /**
    * Data shown while the query is `'pending'` with no data yet, either a value
-   * or a function of the previous query's data (see {@link keepPreviousData}).
-   * Unlike `initialData` it is never written to the cache: the query stays
+   * or a function of the previous query and its data (see
+   * {@link PlaceholderDataFunction} and {@link keepPreviousData}). Unlike
+   * `initialData` it is never written to the cache: the query stays
    * `'pending'` underneath, and `isPlaceholderData` is `true` while shown. It
    * has the query's data type: a placeholder that doesn't fit is an error,
    * not a wider `data()`.
    */
-  placeholderData?: NoInfer<TData> | PlaceholderDataFunction<NoInfer<TData>>
+  placeholderData?:
+    | NoInfer<TData>
+    | PlaceholderDataFunction<
+        NoInfer<TData>,
+        NoInfer<TError>,
+        NoInfer<TQueryKey>
+      >
   /**
    * Timestamp (ms) for `initialData`; older data is considered stale. A
    * function may give `undefined`: the seed then counts as fetched now, as

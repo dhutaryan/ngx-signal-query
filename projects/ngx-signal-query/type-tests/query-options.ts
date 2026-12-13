@@ -102,6 +102,30 @@ const fresh = injectQuery(() => withStaleTime(detail))
 
 expectTypeOf(fresh.data()).toEqualTypeOf<Todo | undefined>()
 
+// So does one whose placeholder function reads the previous query's key,
+// which has the key type of the definition.
+const todosPage = (status: 'open' | 'done', page: number) =>
+  queryOptions({
+    queryKey: ['todos', status, page] as const,
+    queryFn: () => http.get<Todo[]>(`/api/todos?status=${status}&page=${page}`),
+    placeholderData: (previousData, previousQuery) => {
+      expectTypeOf(previousQuery?.queryKey).toEqualTypeOf<
+        readonly ['todos', 'open' | 'done', number] | undefined
+      >()
+
+      return previousQuery?.queryKey[1] === status ? previousData : undefined
+    },
+  })
+const openPage = injectQuery(() => withStaleTime(todosPage('open', 2)))
+
+expectTypeOf(openPage.data()).toEqualTypeOf<Todo[] | undefined>()
+
+// A definition's placeholder function can be called with the data alone, as
+// a test might.
+const { placeholderData } = todosPage('open', 2)
+
+if (typeof placeholderData === 'function') placeholderData(undefined)
+
 // The definition keeps the type of its key, which carries the data type.
 expectTypeOf(detail.queryKey).toEqualTypeOf<
   DataTag<readonly ['todo', number], Todo>
