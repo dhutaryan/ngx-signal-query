@@ -306,21 +306,23 @@ export function createQueryObserver<
       }),
   )
 
-  // Data of the last query that had any, fed to the placeholderData function
-  // on a switch: a key change, or the key coming back after a removal
-  // (mirrors TanStack's lastQueryWithDefinedData). Captured synchronously
-  // before the switch so it can't miss a just-resolved value.
-  const lastData = signal<TData | undefined>(undefined)
+  // The last query that had data when the observer left it, as it was then:
+  // the placeholderData function gets it and its data. The observer leaves a
+  // query on a switch: a key change, or the key coming back after a removal.
+  // Taken synchronously before the switch, so it can't miss a just-resolved
+  // value. Unlike TanStack's lastQueryWithDefinedData, it doesn't follow the
+  // query afterwards: the function gets the data that was on screen.
+  const lastQuery = signal<QuerySnapshot<TData, TError> | undefined>(undefined)
 
-  // Switches the observer to q, first keeping the data of the query it
-  // leaves for the placeholderData function. q comes from resolve(), which
-  // has just turned the observer to it, so `since` is q's.
+  // Switches the observer to q, first keeping the query that it leaves for the
+  // placeholderData function, if that query has data. q comes from resolve(),
+  // which has just turned the observer to it, so `since` is q's.
   const switchTo = (q: Query<TData, TError, TQueryFnData>): void => {
     untracked(() => {
       const prev = switched()
 
       if (prev && prev !== q && prev.state().data !== undefined) {
-        lastData.set(prev.state().data)
+        lastQuery.set(prev.snapshot())
       }
     })
     switched.set(q)
@@ -760,9 +762,13 @@ export function createQueryObserver<
       state.data === undefined &&
       state.status === 'pending'
     ) {
+      const last = lastQuery()
       const data =
         typeof placeholderData === 'function'
-          ? (placeholderData as PlaceholderDataFunction<TData>)(lastData())
+          ? (placeholderData as PlaceholderDataFunction<TData, TError>)(
+              last?.state.data,
+              last,
+            )
           : placeholderData
 
       if (data !== undefined) {

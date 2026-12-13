@@ -4611,6 +4611,183 @@ describe('injectQuery', () => {
       expect(result.isPlaceholderData()).toBe(true)
     }))
 
+    it('passes the function the query that the component left, along with its data: its key and its hash, its state, and the meta of its latest fetch', () => {
+      const { queryFn, resolve } = requests<string[]>()
+      const page = signal(1)
+      const placeholderData = jasmine
+        .createSpy('placeholderData')
+        .and.callFake((previousData) => previousData)
+      const { fixture, result } = mount(() => ({
+        queryKey: ['todos', page()],
+        queryFn,
+        meta: { page: page() },
+        placeholderData,
+      }))
+
+      // The first key has no query before it.
+      expect(result.isPending()).toBe(true)
+      expect(placeholderData).toHaveBeenCalledWith(undefined, undefined)
+
+      resolve(['page 1'])
+      page.set(2)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+      expect(placeholderData).toHaveBeenCalledWith(['page 1'], {
+        queryKey: ['todos', 1],
+        queryHash: '["todos",1]',
+        state: client.getQueryState(['todos', 1]),
+        meta: { page: 1 },
+      })
+    })
+
+    it('passes the last query that had data when the key in between never loaded', () => {
+      const { queryFn, resolve } = requests<string[]>()
+      const page = signal(1)
+      const placeholderData = jasmine
+        .createSpy('placeholderData')
+        .and.callFake((previousData) => previousData)
+      const { fixture, result } = mount(() => ({
+        queryKey: ['todos', page()],
+        queryFn,
+        placeholderData,
+      }))
+
+      resolve(['page 1'])
+      page.set(2)
+      fixture.detectChanges()
+      page.set(3)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+      expect(placeholderData.calls.mostRecent().args[1]?.queryKey).toEqual([
+        'todos',
+        1,
+      ])
+    })
+
+    it('passes the last query that had data when the first load of the key in between failed', () => {
+      const { queryFn, resolve, fail } = requests<string[]>()
+      const page = signal(1)
+      const placeholderData = jasmine
+        .createSpy('placeholderData')
+        .and.callFake((previousData) => previousData)
+      const { fixture, result } = mount(() => ({
+        queryKey: ['todos', page()],
+        queryFn,
+        retry: false,
+        placeholderData,
+      }))
+
+      resolve(['page 1'])
+      page.set(2)
+      fixture.detectChanges()
+      fail(new Error('down'))
+      page.set(3)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+      expect(placeholderData.calls.mostRecent().args[1]?.queryKey).toEqual([
+        'todos',
+        1,
+      ])
+    })
+
+    it('passes a query whose refetch failed, with the data it kept and its error', () => {
+      const { queryFn, resolve, fail } = requests<string[]>()
+      const page = signal(1)
+      const down = new Error('down')
+      const placeholderData = jasmine
+        .createSpy('placeholderData')
+        .and.callFake((previousData) => previousData)
+      const { fixture, result } = mount(() => ({
+        queryKey: ['todos', page()],
+        queryFn,
+        retry: false,
+        placeholderData,
+      }))
+
+      resolve(['page 1'])
+      void result.refetch()
+      fail(down)
+      page.set(2)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+
+      const [previousData, previousQuery] =
+        placeholderData.calls.mostRecent().args
+
+      expect(previousData).toEqual(['page 1'])
+      expect(previousQuery.state.status).toBe('error')
+      expect(previousQuery.state.error).toBe(down)
+    })
+
+    it('passes the query as the component left it, though it changes later', () => {
+      const { queryFn, resolve } = requests<string[]>()
+      const page = signal(1)
+      const staleTime = signal(0)
+      const placeholderData = jasmine
+        .createSpy('placeholderData')
+        .and.callFake((previousData) => previousData)
+      const { fixture, result } = mount(() => ({
+        queryKey: ['todos', page()],
+        queryFn,
+        staleTime: staleTime(),
+        placeholderData,
+      }))
+
+      resolve(['page 1'])
+      page.set(2)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+
+      const left = client.getQueryState(['todos', 1])
+      const asked = placeholderData.calls.count()
+
+      // The page left behind is written to while the next one loads, and the
+      // options change, so the function is asked again.
+      client.setQueryData(['todos', 1], ['page 1, edited'])
+      staleTime.set(60_000)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['page 1'])
+      expect(placeholderData.calls.count()).toBeGreaterThan(asked)
+      expect(placeholderData.calls.mostRecent().args).toEqual([
+        ['page 1'],
+        jasmine.objectContaining({ state: left }),
+      ])
+    })
+
+    it('lets the function keep the rows of the previous page for the same filter, but not for another one', () => {
+      const { queryFn, resolve } = requests<string[]>()
+      const page = signal(1)
+      const { fixture, result, value } = mount(
+        (status) => ({
+          queryKey: ['todos', status(), page()],
+          queryFn,
+          placeholderData: (previousData, previousQuery) =>
+            previousQuery?.queryKey[1] === status() ? previousData : undefined,
+        }),
+        'open',
+      )
+
+      resolve(['open, page 1'])
+      page.set(2)
+      fixture.detectChanges()
+
+      expect(result.data()).toEqual(['open, page 1'])
+      expect(result.isPlaceholderData()).toBe(true)
+
+      resolve(['open, page 2'])
+      value.set('done')
+      fixture.detectChanges()
+
+      expect(result.isPending()).toBe(true)
+      expect(result.data()).toBeUndefined()
+    })
+
     it('stays pending when the placeholder function returns undefined', () => {
       const { result } = mount(() => ({
         queryKey: ['ph-undef'],

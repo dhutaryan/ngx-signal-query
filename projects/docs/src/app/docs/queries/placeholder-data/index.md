@@ -82,6 +82,28 @@ protected readonly todos = injectQuery(() => ({
 
 The "previous data" is the last result that actually had data. If a key change lands on a query that never resolves and you move on again, the placeholder still falls back to the last real data you saw — not to `undefined`.
 
+## The previous query
+
+The function also gets the query that the previous data comes from, as the component left it: its key, its state and its `meta`. Use it to keep the data only when it fits the new key. In a list with a filter and pages, the previous page stands in well for the next page of the same filter, but rows of another filter don't, and `keepPreviousData` keeps both:
+
+```ts
+readonly status = input.required<'open' | 'done'>()
+
+protected readonly page = signal(1)
+
+protected readonly todos = injectQuery(() => ({
+  queryKey: ['todos', this.status(), this.page()],
+  queryFn: () =>
+    this.#http.get<Todo[]>('/api/todos', {
+      params: { status: this.status(), page: this.page() },
+    }),
+  placeholderData: (previousData, previousQuery) =>
+    previousQuery?.queryKey[1] === this.status() ? previousData : undefined,
+}))
+```
+
+A page change keeps the rows on screen as a placeholder, and a status change shows the loading state until the rows of the new status arrive. Both arguments are `undefined` while there's no previous data, such as on the first load.
+
 ## Seeding from another query
 
 Like `initialData`, the placeholder can come from data you already have in the cache — a list row standing in for a detail view. The difference is that here it stays a stand-in and never pollutes the detail cache entry:

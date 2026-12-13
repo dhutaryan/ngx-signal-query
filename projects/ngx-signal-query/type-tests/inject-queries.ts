@@ -61,6 +61,20 @@ const fromDefinitions = injectQueries(() => ({ queries: ids.map(todoQuery) }))
 
 expectTypeOf(fromDefinitions()[0].data()).toEqualTypeOf<Todo | undefined>()
 
+// So do definitions whose placeholder function reads the previous query's key.
+const todosPage = (status: 'open' | 'done', page: number) =>
+  queryOptions({
+    queryKey: ['todos', status, page] as const,
+    queryFn: () => http.get<Todo[]>(`/api/todos?status=${status}&page=${page}`),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === status ? previousData : undefined,
+  })
+const firstPages = injectQueries(() => ({
+  queries: [todosPage('open', 1), todosPage('done', 1)],
+}))
+
+expectTypeOf(firstPages()[0].data()).toEqualTypeOf<Todo[] | undefined>()
+
 // The list may be read-only, such as definitions kept `as const` or a
 // ReadonlyArray, and so may that of options typed InjectQueriesOptions.
 const pinned = [todoQuery(1), todoQuery(2)] as const
