@@ -9,10 +9,15 @@ import {
   queryOptions,
   type DataTag,
   type DefinedInitialDataOptions,
+  type QueryBooleanOption,
   type QueryClient,
   type QueryFunction,
   type QueryKey,
   type QueryOptions,
+  type QueryState,
+  type RefetchIntervalValue,
+  type RefetchOnValue,
+  type StaleTimeValue,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -326,3 +331,181 @@ const todoById = queryOptions({
 expectTypeOf(injectQuery(() => todoById).data()).toEqualTypeOf<
   Todo | undefined
 >()
+
+// Option functions typed with the data
+
+// A definition whose query function reads its context takes an option's
+// function typed with the data alone, and keeps the data type of queryFn. Each
+// option on its own: a typed function of one option gives TypeScript the data
+// type early, and the others would pass with it.
+const unlessFailed: QueryBooleanOption<Todo> = ({ state }) =>
+  state.status !== 'error'
+const staticOnceDone: StaleTimeValue<Todo> = ({ state }) =>
+  state.data?.done ? 'static' : 0
+const pollUntilDone: RefetchIntervalValue<Todo> = ({ state }) =>
+  state.data?.done ? false : 5_000
+const refetchUntilDone: RefetchOnValue<Todo> = ({ state }) => !state.data?.done
+
+const todoWithEnabled = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: unlessFailed,
+})
+const todoWithRetryOnMount = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  retryOnMount: unlessFailed,
+})
+const todoWithStaleTime = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  staleTime: staticOnceDone,
+})
+const todoWithRefetchInterval = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchInterval: pollUntilDone,
+})
+const todoWithRefetchOnMount = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchOnMount: refetchUntilDone,
+})
+const todoWithRefetchOnWindowFocus = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchOnWindowFocus: refetchUntilDone,
+})
+const todoWithRefetchOnReconnect = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  refetchOnReconnect: refetchUntilDone,
+})
+
+expectTypeOf(client.query(todoWithEnabled)).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(injectQuery(() => todoWithEnabled).data()).toEqualTypeOf<
+  Todo | undefined
+>()
+expectTypeOf(client.query(todoWithRetryOnMount)).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(client.query(todoWithStaleTime)).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(
+  client.query(todoWithRefetchInterval),
+).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(
+  client.query(todoWithRefetchOnMount),
+).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(
+  client.query(todoWithRefetchOnWindowFocus),
+).resolves.toEqualTypeOf<Todo>()
+expectTypeOf(
+  client.query(todoWithRefetchOnReconnect),
+).resolves.toEqualTypeOf<Todo>()
+
+// An `as const` key keeps its type beside such a function, typed with any key.
+const keyedTodo = queryOptions({
+  queryKey: ['todo', id] as const,
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: unlessFailed,
+})
+
+expectTypeOf(keyedTodo.queryKey).toEqualTypeOf<
+  DataTag<readonly ['todo', number], Todo>
+>()
+
+// Such a definition still fits a call with a wider key.
+declare const anyKey: QueryKey
+
+expectTypeOf(
+  client.query({ ...keyedTodo, queryKey: anyKey }),
+).resolves.toEqualTypeOf<Todo>()
+
+// The error type stays the one that the other options give, such as retry.
+const retriedTodo404 = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  retry: (failureCount, error: HttpErrorResponse) =>
+    error.status !== 404 && failureCount < 3,
+  enabled: unlessFailed,
+  staleTime: staticOnceDone,
+  refetchInterval: pollUntilDone,
+  refetchOnMount: refetchUntilDone,
+})
+
+expectTypeOf(
+  injectQuery(() => retriedTodo404).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+
+// A function written for any data leaves the data type to queryFn.
+const unlessAnyFailed = ({ state }: { state: QueryState<unknown> }) =>
+  state.status !== 'error'
+const todoUnlessAnyFailed = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: unlessAnyFailed,
+})
+
+expectTypeOf(client.query(todoUnlessAnyFailed)).resolves.toEqualTypeOf<Todo>()
+
+// Even beside one typed with the data.
+const todoWithBoth = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: unlessFailed,
+  refetchOnWindowFocus: unlessAnyFailed,
+})
+
+expectTypeOf(client.query(todoWithBoth)).resolves.toEqualTypeOf<Todo>()
+
+// A query function that returns any keeps the data type any beside functions
+// written for any data.
+const freshOnceLoaded = ({ state }: { state: QueryState<unknown> }) =>
+  state.data ? 60_000 : 0
+const pollUntilLoaded = ({ state }: { state: QueryState<unknown> }) =>
+  state.data ? false : 5_000
+const anyTodo = queryOptions({
+  queryKey: ['todo', id],
+  queryFn: () => fetch(`/api/todos/${id}`).then((response) => response.json()),
+  enabled: unlessAnyFailed,
+  staleTime: freshOnceLoaded,
+  refetchInterval: pollUntilLoaded,
+})
+
+expectTypeOf(injectQuery(() => anyTodo).data()).toBeAny()
+
+// A function typed with other data is an error at the option, not at queryFn.
+const unlessUserFailed: QueryBooleanOption<{ name: string }> = ({ state }) =>
+  state.status !== 'error'
+
+queryOptions({
+  queryKey: ['todo', id],
+  queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  // @ts-expect-error -- typed with other data
+  enabled: unlessUserFailed,
+})
+
+// An app's own function typed with QueryOptions takes a function typed with
+// the data beside such a query function too.
+const withRetry = <TData, TQueryKey extends QueryKey>(
+  options: QueryOptions<TData, Error, TQueryKey>,
+): QueryOptions<TData, Error, TQueryKey> => ({ ...options, retry: 1 })
+const retriedTodo = withRetry({
+  queryKey: ['todo', id],
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+  enabled: unlessFailed,
+})
+
+expectTypeOf(injectQuery(() => retriedTodo).data()).toEqualTypeOf<
+  Todo | undefined
+>()
+
+// A function written before a queryFn that reads its context is typed before
+// TypeScript has the data type from queryFn: its data is unknown, never any.
+queryOptions({
+  queryKey: ['todo', id],
+  staleTime: ({ state }) => {
+    expectTypeOf(state.data).not.toBeAny()
+
+    return 0
+  },
+  queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+})
