@@ -263,6 +263,19 @@ describe('QueryClient', () => {
       expect(defaulted.refetchIntervalInBackground).toBe(false)
     })
 
+    it("lets a query's own retry and retryDelay override the configured ones", () => {
+      const retryDelay = () => 10
+      const defaulted = client.defaultQueryOptions({
+        queryKey: ['a'],
+        queryFn: () => of(1),
+        retry: 0,
+        retryDelay,
+      })
+
+      expect(defaulted.retry).toBe(0)
+      expect(defaulted.retryDelay).toBe(retryDelay)
+    })
+
     it('applies the configured staleTime in fetchQuery', () => {
       const queryFn = jasmine.createSpy('queryFn').and.returnValue(of(1))
 
@@ -314,6 +327,37 @@ describe('QueryClient', () => {
 
       // The first try, then 5 retries 100 ms apart.
       expect(sent).toEqual([0, 100, 200, 300, 400, 500])
+    }))
+
+    it('lets the retry of a query() or fetchQuery() call override the configured one, 0 included', fakeAsync(() => {
+      const start = Date.now()
+      const fetched: number[] = []
+      const queried: number[] = []
+
+      client.fetchQuery(
+        ['a'],
+        () => {
+          fetched.push(Date.now() - start)
+
+          return throwError(() => new Error('down'))
+        },
+        { retry: 0 },
+      )
+      client.query({
+        queryKey: ['b'],
+        queryFn: () => {
+          queried.push(Date.now() - start)
+
+          return throwError(() => new Error('down'))
+        },
+        retry: 1,
+      })
+      tick(1_000)
+
+      // No retry for fetchQuery(), and one for query(), the configured
+      // retryDelay later.
+      expect(fetched).toEqual([0])
+      expect(queried).toEqual([0, 100])
     }))
   })
 

@@ -1150,9 +1150,9 @@ export interface DefaultQueryOptions {
    * Retry policy on failure: a boolean, a count, or a predicate. Defaults to
    * `3`, or to `0` on the server; a value set here applies there too.
    */
-  retry?: RetryValue<unknown>
+  retry?: RetryValue<Error>
   /** Delay between retries, in ms or a function of the attempt. */
-  retryDelay?: RetryDelayValue<unknown>
+  retryDelay?: RetryDelayValue<Error>
   /** Whether new data keeps the parts of the cached data that didn't change. Defaults to `true`. */
   structuralSharing?: StructuralSharingValue<unknown>
   /** Whether queries refetch when the user comes back to the page. Defaults to `true`. */
@@ -1194,9 +1194,9 @@ export interface DefaultQueryOptions {
  */
 export interface DefaultMutationOptions {
   /** Retry policy on failure. Defaults to `0`: writes aren't retried. */
-  retry?: RetryValue<unknown>
+  retry?: RetryValue<Error>
   /** Delay between retries, in ms or a function of the attempt. */
-  retryDelay?: RetryDelayValue<unknown>
+  retryDelay?: RetryDelayValue<Error>
   /** Runs after a successful write, for a mutation without its own `onSuccess`. */
   onSuccess?: (
     data: unknown,
@@ -1205,14 +1205,14 @@ export interface DefaultMutationOptions {
   ) => Promise<unknown> | unknown
   /** Runs after a failed write or `onMutate`, for a mutation without its own `onError`. */
   onError?: (
-    error: unknown,
+    error: Error,
     variables: unknown,
     context: unknown,
   ) => Promise<unknown> | unknown
   /** Runs after success or error, for a mutation without its own `onSettled`. */
   onSettled?: (
     data: unknown,
-    error: unknown,
+    error: Error | null,
     variables: unknown,
     context: unknown,
   ) => Promise<unknown> | unknown

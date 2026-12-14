@@ -10,8 +10,9 @@ import {
  * Callbacks for every mutation, set with {@link withMutationCache}. Each
  * runs before the mutation's own hook of the same name, or the default one
  * (see {@link withDefaultOptions}), and gets the run as a
- * {@link MutationSnapshot}. Everything else is typed `unknown`: one callback
- * serves every mutation, whatever its types.
+ * {@link MutationSnapshot}. One callback serves every mutation, whatever its
+ * types, so the data, the variables and the context are typed `unknown`, and
+ * the error `Error`, the error type of a mutation that names none.
  */
 export type MutationCacheConfig = {
   /**
@@ -32,7 +33,7 @@ export type MutationCacheConfig = {
   ) => Promise<unknown> | unknown
   /** Runs once the write or an `onMutate` fails, with the error, the variables and the context. */
   onError?: (
-    error: unknown,
+    error: Error,
     variables: unknown,
     context: unknown,
     mutation: MutationSnapshot,
@@ -43,7 +44,7 @@ export type MutationCacheConfig = {
    */
   onSettled?: (
     data: unknown,
-    error: unknown,
+    error: Error | null,
     variables: unknown,
     context: unknown,
     mutation: MutationSnapshot,

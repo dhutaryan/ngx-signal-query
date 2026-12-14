@@ -3810,20 +3810,27 @@ describe('injectMutation', () => {
 
     it("replaces a default hook with the mutation's own", () => {
       const defaultOnError = jasmine.createSpy('default onError')
+      const defaultOnSettled = jasmine.createSpy('default onSettled')
       const onError = jasmine.createSpy('onError')
+      const onSettled = jasmine.createSpy('onSettled')
 
-      provideDefaults({ mutations: { onError: defaultOnError } })
+      provideDefaults({
+        mutations: { onError: defaultOnError, onSettled: defaultOnSettled },
+      })
 
       const m = setup<string, Error, void>(() => ({
         mutationFn: () => throwError(() => new Error('boom')),
         // Handles the error itself, e.g. rolls back an optimistic update.
         onError,
+        onSettled,
       }))
 
       m.mutate()
 
       expect(onError).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledTimes(1)
       expect(defaultOnError).not.toHaveBeenCalled()
+      expect(defaultOnSettled).not.toHaveBeenCalled()
     })
 
     it("replaces hooks one by one: the mutation's own onSuccess keeps the default onError", () => {
@@ -3947,6 +3954,27 @@ describe('injectMutation', () => {
       tick(100)
 
       expect(attempts).toBe(1)
+      expect(m.isError()).toBe(true)
+    }))
+
+    it("lets the mutation's own retryDelay override the default", fakeAsync(() => {
+      let attempts = 0
+
+      provideDefaults({ mutations: { retry: 1, retryDelay: 50 } })
+
+      const m = setup(() => ({
+        mutationFn: () => {
+          attempts++
+
+          return throwError(() => new Error('fail'))
+        },
+        retryDelay: 10,
+      }))
+
+      m.mutate()
+      tick(10)
+
+      expect(attempts).toBe(2)
       expect(m.isError()).toBe(true)
     }))
 

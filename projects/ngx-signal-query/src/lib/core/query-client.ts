@@ -190,12 +190,7 @@ export class QueryClient {
       queryFn: QueryFunction<TQueryFnData>
     },
   ): DefaultedQueryOptions<TData, TError, TQueryFnData> {
-    // The defaults' functions are typed for a query whose error is an Error
-    // (see DefaultQueryOptions): the cast trusts them to take this query's
-    // error, whatever its type.
-    const defaults = this.#config.defaultOptions?.queries as
-      | Partial<QueryOptions<TData, TError>>
-      | undefined
+    const defaults = this.#queryDefaults<TData, TError>()
 
     // A render with zone.js waits for every pending timer, so on the server a
     // query starts none: it isn't collected (see #gcTime), doesn't poll, and
@@ -237,7 +232,12 @@ export class QueryClient {
   defaultMutationOptions<TData, TError, TVariables, TContext>(
     options: MutationOptions<TData, TError, TVariables, TContext>,
   ): MutationOptions<TData, TError, TVariables, TContext> {
-    const defaults = this.#config.defaultOptions?.mutations
+    // The defaults' functions are typed for a mutation whose error is an Error
+    // (see DefaultMutationOptions): the cast trusts them to take this
+    // mutation's error, whatever its type.
+    const defaults = this.#config.defaultOptions?.mutations as
+      | Partial<MutationOptions<TData, TError, TVariables, TContext>>
+      | undefined
 
     return {
       ...options,
@@ -925,7 +925,7 @@ export class QueryClient {
       const defaulted = this.defaultQueryOptions<TQueryFnData, TError, TData>({
         ...options,
         retry:
-          options.retry ?? this.#config.defaultOptions?.queries?.retry ?? false,
+          options.retry ?? this.#queryDefaults<TData, TError>()?.retry ?? false,
       })
       let query: Query<TData, TError, TQueryFnData>
 
@@ -1006,6 +1006,23 @@ export class QueryClient {
     return (
       time ?? this.#config.defaultOptions?.queries?.gcTime ?? DEFAULT_GC_TIME
     )
+  }
+
+  /**
+   * The configured query defaults, as the options of a query with the given
+   * data and error types.
+   *
+   * @internal
+   */
+  #queryDefaults<TData, TError>():
+    | Partial<QueryOptions<TData, TError>>
+    | undefined {
+    // The defaults' functions are typed for a query whose error is an Error
+    // (see DefaultQueryOptions): the cast trusts them to take the error of the
+    // query they're filled in for, whatever its type.
+    return this.#config.defaultOptions?.queries as
+      | Partial<QueryOptions<TData, TError>>
+      | undefined
   }
 
   /**

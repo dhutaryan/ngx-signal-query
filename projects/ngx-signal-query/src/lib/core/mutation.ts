@@ -626,17 +626,21 @@ export class Mutation<
     // until they're done, since the outcome is written after them.
     const mutation = this.snapshot()
 
+    // The app's callbacks take the error typed Error (see MutationCacheConfig):
+    // the cast trusts them to take this run's error, whatever its type.
+    const forCallbacks = outcome as Outcome<TData, Error>
+
     return concat(
       runHook(this.#reportError, () =>
-        outcome.status === 'success'
+        forCallbacks.status === 'success'
           ? this.#callbacks.onSuccess?.(
-              outcome.data,
+              forCallbacks.data,
               variables,
               context,
               mutation,
             )
           : this.#callbacks.onError?.(
-              outcome.error,
+              forCallbacks.error,
               variables,
               context,
               mutation,
@@ -649,8 +653,8 @@ export class Mutation<
       ),
       runHook(this.#reportError, () =>
         this.#callbacks.onSettled?.(
-          outcome.data,
-          outcome.error,
+          forCallbacks.data,
+          forCallbacks.error,
           variables,
           context,
           mutation,

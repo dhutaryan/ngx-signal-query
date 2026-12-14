@@ -1,6 +1,6 @@
 // Type tests for withQueryCache and a query's meta: compiled by
 // `pnpm test:types`, never run.
-import type { HttpClient } from '@angular/common/http'
+import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { ErrorHandler, inject } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
 import {
@@ -30,21 +30,33 @@ expectTypeOf<QueryMeta>().toEqualTypeOf<Record<string, unknown>>()
 // The callbacks
 
 // Each gets the query as a snapshot. One callback serves every query, so the
-// data and the error are unknown.
+// data is unknown, and the error is an Error, the error type of a query that
+// names none.
 withQueryCache({
   onSuccess: (data, query) => {
     expectTypeOf(data).toBeUnknown()
     expectTypeOf(query).toEqualTypeOf<QuerySnapshot>()
   },
   onError: (error, query) => {
-    expectTypeOf(error).toBeUnknown()
+    expectTypeOf(error).toEqualTypeOf<Error>()
     expectTypeOf(query).toEqualTypeOf<QuerySnapshot>()
   },
   onSettled: (data, error, query) => {
     expectTypeOf(data).toBeUnknown()
-    expectTypeOf(error).toBeUnknown()
+    expectTypeOf(error).toEqualTypeOf<Error | null>()
     expectTypeOf(query).toEqualTypeOf<QuerySnapshot>()
   },
+})
+
+// So one written for a query's own error type doesn't fit there.
+declare function showStatus(error: HttpErrorResponse | null): void
+
+withQueryCache({
+  // @ts-expect-error -- it reads HttpErrorResponse; the callbacks get an Error
+  onError: (error: HttpErrorResponse) => showStatus(error),
+  // @ts-expect-error -- it reads HttpErrorResponse; the callbacks get an Error
+  onSettled: (_data: unknown, error: HttpErrorResponse | null) =>
+    showStatus(error),
 })
 
 // The snapshot holds the key, its hash, the state and the meta.
