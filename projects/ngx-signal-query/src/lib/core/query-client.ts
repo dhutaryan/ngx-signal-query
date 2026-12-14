@@ -190,7 +190,12 @@ export class QueryClient {
       queryFn: QueryFunction<TQueryFnData>
     },
   ): DefaultedQueryOptions<TData, TError, TQueryFnData> {
-    const defaults = this.#config.defaultOptions?.queries
+    // The defaults' functions are typed for a query whose error is an Error
+    // (see DefaultQueryOptions): the cast trusts them to take this query's
+    // error, whatever its type.
+    const defaults = this.#config.defaultOptions?.queries as
+      | Partial<QueryOptions<TData, TError>>
+      | undefined
 
     // A render with zone.js waits for every pending timer, so on the server a
     // query starts none: it isn't collected (see #gcTime), doesn't poll, and

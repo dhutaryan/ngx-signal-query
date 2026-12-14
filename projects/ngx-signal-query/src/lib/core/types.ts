@@ -399,7 +399,7 @@ export type PlaceholderDataFunction<
  */
 export type StaleTimeValue<
   TData = unknown,
-  TError = unknown,
+  TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -424,7 +424,7 @@ export type StaleTimeValue<
  */
 export type RefetchIntervalValue<
   TData = unknown,
-  TError = unknown,
+  TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -445,7 +445,7 @@ export type RefetchIntervalValue<
  */
 export type RefetchOnValue<
   TData = unknown,
-  TError = unknown,
+  TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -470,7 +470,7 @@ export type RetryOnMountValue<TData, TError> = QueryBooleanOption<TData, TError>
  */
 export type QueryBooleanOption<
   TData = unknown,
-  TError = unknown,
+  TError = Error,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -1088,12 +1088,17 @@ export interface DefaultQueryOptions {
   // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption declare
   // for narrower keys, which a default never has: a default serves every
   // query, so a function written for one query's data or error type mustn't
-  // fit.
+  // fit. A default's function gets the error typed Error, the error type of a
+  // query that names none, so one typed with those types and no type arguments
+  // fits.
   /**
    * How long fetched data is considered fresh, in ms, or `'static'`. Defaults
    * to `0`.
    */
-  staleTime?: number | 'static' | ((query: QuerySnapshot) => number | 'static')
+  staleTime?:
+    | number
+    | 'static'
+    | ((query: QuerySnapshot<unknown, Error>) => number | 'static')
   /**
    * How long a query stays in the cache once nothing uses it, in ms. Defaults
    * to 5 minutes. It applies to queries that `query()`, `infiniteQuery()` and
@@ -1113,12 +1118,12 @@ export interface DefaultQueryOptions {
   refetchOnWindowFocus?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
   /** Whether queries refetch when the network comes back. Defaults to `true`. */
   refetchOnReconnect?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
   /**
    * Whether queries refetch the data they hold when a component starts
    * showing them. Defaults to `true`.
@@ -1126,12 +1131,12 @@ export interface DefaultQueryOptions {
   refetchOnMount?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
   /**
    * Whether queries that failed with no data are fetched again when a
    * component starts showing them. Defaults to `true`.
    */
-  retryOnMount?: boolean | ((query: QuerySnapshot) => boolean)
+  retryOnMount?: boolean | ((query: QuerySnapshot<unknown, Error>) => boolean)
   /** Whether queries keep polling while the page is hidden. Defaults to `false`. */
   refetchIntervalInBackground?: boolean
 }
