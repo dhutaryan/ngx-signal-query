@@ -497,7 +497,7 @@ withDefaultOptions({
   queries: {
     staleTime: (query) => {
       expectTypeOf(query).toEqualTypeOf<
-        QuerySnapshot<unknown, unknown, QueryKey>
+        QuerySnapshot<unknown, Error, QueryKey>
       >()
 
       // Countries don't change while the app runs.
@@ -508,7 +508,7 @@ withDefaultOptions({
 
 // ...so one written for a query's own error type doesn't fit there.
 const staticUnlessUnavailable = (
-  query: QuerySnapshot<Todo, HttpErrorResponse>,
+  query: QuerySnapshot<unknown, HttpErrorResponse>,
 ) => (query.state.error?.status === 503 ? 0 : 'static')
 
 injectQuery<Todo, HttpErrorResponse>(() => ({
@@ -518,7 +518,7 @@ injectQuery<Todo, HttpErrorResponse>(() => ({
 }))
 withDefaultOptions({
   queries: {
-    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
     staleTime: staticUnlessUnavailable,
   },
 })
@@ -644,9 +644,7 @@ expectTypeOf<RetryOnMountValue<Todo, Error>>().toEqualTypeOf<
 withDefaultOptions({
   queries: {
     refetchOnMount: ({ state }) => {
-      expectTypeOf(state).toEqualTypeOf<
-        Readonly<QueryState<unknown, unknown>>
-      >()
+      expectTypeOf(state).toEqualTypeOf<Readonly<QueryState<unknown, Error>>>()
 
       return state.status !== 'error'
     },
@@ -658,7 +656,7 @@ withDefaultOptions({
 const retryUnlessMissing = ({
   state,
 }: {
-  state: QueryState<Todo, HttpErrorResponse>
+  state: QueryState<unknown, HttpErrorResponse>
 }) => state.error?.status !== 404
 
 injectQuery<Todo, HttpErrorResponse>(() => ({
@@ -666,18 +664,18 @@ injectQuery<Todo, HttpErrorResponse>(() => ({
   queryFn: () => http.get<Todo>(`/api/todos/${id}`),
   retryOnMount: retryUnlessMissing,
 }))
-// @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+// @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
 withDefaultOptions({ queries: { retryOnMount: retryUnlessMissing } })
 
 // The same goes for one that takes the whole query.
-const unlessMissing = (query: QuerySnapshot<Todo, HttpErrorResponse>) =>
+const unlessMissing = (query: QuerySnapshot<unknown, HttpErrorResponse>) =>
   query.state.error?.status !== 404
 
 withDefaultOptions({
   queries: {
-    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
     refetchOnMount: unlessMissing,
-    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
     retryOnMount: unlessMissing,
   },
 })
@@ -688,7 +686,7 @@ withDefaultOptions({
   queries: {
     refetchOnMount: (query) => {
       expectTypeOf(query).toEqualTypeOf<
-        QuerySnapshot<unknown, unknown, QueryKey>
+        QuerySnapshot<unknown, Error, QueryKey>
       >()
 
       // Settings don't change while the app runs.
@@ -696,7 +694,7 @@ withDefaultOptions({
     },
     retryOnMount: (query) => {
       expectTypeOf(query).toEqualTypeOf<
-        QuerySnapshot<unknown, unknown, QueryKey>
+        QuerySnapshot<unknown, Error, QueryKey>
       >()
 
       return query.state.errorUpdateCount < 3
@@ -742,21 +740,27 @@ withDefaultOptions({
   queries: {
     refetchOnWindowFocus: (query) => {
       expectTypeOf(query).toEqualTypeOf<
-        QuerySnapshot<unknown, unknown, QueryKey>
+        QuerySnapshot<unknown, Error, QueryKey>
       >()
 
       return query.state.status !== 'error'
     },
-    refetchOnReconnect: ({ state }) => state.status !== 'error',
+    refetchOnReconnect: (query) => {
+      expectTypeOf(query).toEqualTypeOf<
+        QuerySnapshot<unknown, Error, QueryKey>
+      >()
+
+      return query.state.status !== 'error'
+    },
   },
 })
 
 // ...so one written for a query's own error type doesn't fit there.
 withDefaultOptions({
   queries: {
-    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
     refetchOnWindowFocus: unlessMissing,
-    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get any error
+    // @ts-expect-error -- it reads HttpErrorResponse; the defaults get an Error
     refetchOnReconnect: unlessMissing,
   },
 })

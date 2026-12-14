@@ -1,7 +1,7 @@
 // Type tests for the defaults of the generics: compiled by `pnpm test:types`,
 // never run. A type needs no more type arguments than TanStack Query's does:
 // the data type alone, or none for code that works with any data.
-import type { HttpClient } from '@angular/common/http'
+import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { expectTypeOf } from 'expect-type'
 import {
   injectMutation,
@@ -110,8 +110,8 @@ expectTypeOf<PlaceholderDataFunction>().toEqualTypeOf<
 >()
 
 // An option that takes a function of the query can be written once for any
-// query, and given to withDefaultOptions too, or typed with the data alone.
-// Its error type defaults to unknown: a default's function gets any query.
+// query whose error is an Error, and given to withDefaultOptions too, or typed
+// with the data alone: its error type defaults to Error, like the query's own.
 const unlessFailed: QueryBooleanOption = ({ state }) => state.status !== 'error'
 const staticOnceLoaded: StaleTimeValue = ({ state }) =>
   state.status === 'success' ? 'static' : 0
@@ -138,20 +138,84 @@ withDefaultOptions({
   },
 })
 
+// Typed with the data alone, each of the four types leaves the query's error
+// type as it is.
+const unlessTodosFailed: QueryBooleanOption<Todo[]> = ({ state }) =>
+  state.status !== 'error'
+const staticOnceFilled: StaleTimeValue<Todo[]> = ({ state }) =>
+  state.data?.length ? 'static' : 0
+const focusUntilFilled: RefetchOnValue<Todo[]> = ({ state }) =>
+  !state.data?.length
+
+const filled = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  enabled: unlessTodosFailed,
+  staleTime: staticOnceFilled,
+  refetchOnWindowFocus: focusUntilFilled,
+  refetchInterval: pollUntilFilled,
+}))
+
+expectTypeOf(filled.error()).toEqualTypeOf<Error | null>()
+
+// Given an error type, each of the four types gives the query that error type,
+// like the query's own type arguments do.
+const staticUnlessDown: StaleTimeValue<Todo[], HttpErrorResponse> = ({
+  state,
+}) => (state.error?.status === 503 ? 0 : 'static')
+const pollWhileDown: RefetchIntervalValue<Todo[], HttpErrorResponse> = ({
+  state,
+}) => (state.error?.status === 503 ? 5_000 : false)
+const focusUnlessMissing: RefetchOnValue<Todo[], HttpErrorResponse> = ({
+  state,
+}) => state.error?.status !== 404
+const unlessMissing: QueryBooleanOption<Todo[], HttpErrorResponse> = ({
+  state,
+}) => state.error?.status !== 404
+
+expectTypeOf(
+  injectQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => http.get<Todo[]>('/api/todos'),
+    staleTime: staticUnlessDown,
+  })).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(
+  injectQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => http.get<Todo[]>('/api/todos'),
+    refetchInterval: pollWhileDown,
+  })).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(
+  injectQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => http.get<Todo[]>('/api/todos'),
+    refetchOnWindowFocus: focusUnlessMissing,
+  })).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(
+  injectQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => http.get<Todo[]>('/api/todos'),
+    enabled: unlessMissing,
+  })).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+
 expectTypeOf<RefetchIntervalValue<Todo[]>>().toEqualTypeOf<
-  RefetchIntervalValue<Todo[], unknown, QueryKey>
+  RefetchIntervalValue<Todo[], Error, QueryKey>
 >()
 expectTypeOf<QueryBooleanOption>().toEqualTypeOf<
-  QueryBooleanOption<unknown, unknown, QueryKey>
+  QueryBooleanOption<unknown, Error, QueryKey>
 >()
 expectTypeOf<StaleTimeValue>().toEqualTypeOf<
-  StaleTimeValue<unknown, unknown, QueryKey>
+  StaleTimeValue<unknown, Error, QueryKey>
 >()
 expectTypeOf<RefetchIntervalValue>().toEqualTypeOf<
-  RefetchIntervalValue<unknown, unknown, QueryKey>
+  RefetchIntervalValue<unknown, Error, QueryKey>
 >()
 expectTypeOf<RefetchOnValue>().toEqualTypeOf<
-  RefetchOnValue<unknown, unknown, QueryKey>
+  RefetchOnValue<unknown, Error, QueryKey>
 >()
 
 // Infinite queries
