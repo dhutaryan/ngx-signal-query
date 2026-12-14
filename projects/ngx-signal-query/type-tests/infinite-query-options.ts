@@ -4,11 +4,13 @@ import { expectTypeOf } from 'expect-type'
 import type { Observable } from 'rxjs'
 import {
   infiniteQueryOptions,
+  injectInfiniteQuery,
   keepPreviousData,
   type DataTag,
   type DefinedInitialDataInfiniteOptions,
   type InfiniteData,
   type InfiniteQueryOptions,
+  type QueryBooleanOption,
   type QueryKey,
 } from 'ngx-signal-query'
 
@@ -193,3 +195,25 @@ declare function withAnyKey(
 ): void
 
 withAnyKey(todos)
+
+// A list whose query function reads the page's param takes an option's
+// function typed with the list's data, and getNextPageParam still gets a page.
+const unlessPagesFailed: QueryBooleanOption<InfiniteData<TodoPage, number>> = ({
+  state,
+}) => state.status !== 'error'
+const pagesWithEnabled = infiniteQueryOptions({
+  queryKey: ['todos', 'pages'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => {
+    expectTypeOf(lastPage).toEqualTypeOf<TodoPage>()
+
+    return lastPage.nextCursor
+  },
+  enabled: unlessPagesFailed,
+})
+
+expectTypeOf(injectInfiniteQuery(() => pagesWithEnabled).data()).toEqualTypeOf<
+  InfiniteData<TodoPage, number> | undefined
+>()

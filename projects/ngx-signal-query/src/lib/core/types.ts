@@ -391,6 +391,14 @@ export type PlaceholderDataFunction<
   ): TData | undefined
 }['option']
 
+// T itself. TypeScript gives a type that it infers from inside a conditional
+// type, in a function's parameter, a lower priority than one from queryFn or
+// initialData, which replaces it. A declared result type ranks lower still:
+// beside a function written for any data, a queryFn that takes its data type
+// only from that declared type gets unknown. Not exported, so that the API docs
+// don't list it as a type of its own.
+type InferLast<T> = T extends unknown ? T : never
+
 /**
  * How long a query's data stays fresh (see `staleTime`): a number of ms, or
  * `'static'` for data that nothing refetches on its own once the query has
@@ -404,12 +412,19 @@ export type StaleTimeValue<
 > =
   | number
   | 'static'
+  // One function in two forms: see QueryBooleanOption.
   | {
-      // Declared as a method, with NoInfer: see QueryBooleanOption.
       option(
         query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
       ): number | 'static'
     }['option']
+  | ((
+      query: QuerySnapshot<
+        InferLast<TData>,
+        NoInfer<TError>,
+        NoInfer<TQueryKey>
+      >,
+    ) => number | 'static')
 
 /**
  * Polling interval in ms, `false` to disable, or a function that gets the
@@ -429,12 +444,19 @@ export type RefetchIntervalValue<
 > =
   | number
   | false
+  // One function in two forms: see QueryBooleanOption.
   | {
-      // Declared as a method, with NoInfer: see QueryBooleanOption.
       option(
         query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
       ): number | false | undefined
     }['option']
+  | ((
+      query: QuerySnapshot<
+        InferLast<TData>,
+        NoInfer<TError>,
+        NoInfer<TQueryKey>
+      >,
+    ) => number | false | undefined)
 
 /**
  * Whether a query refetches when a component starts showing it, the user
@@ -450,12 +472,19 @@ export type RefetchOnValue<
 > =
   | boolean
   | 'always'
+  // One function in two forms: see QueryBooleanOption.
   | {
-      // Declared as a method, with NoInfer: see QueryBooleanOption.
       option(
         query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
       ): boolean | 'always'
     }['option']
+  | ((
+      query: QuerySnapshot<
+        InferLast<TData>,
+        NoInfer<TError>,
+        NoInfer<TQueryKey>
+      >,
+    ) => boolean | 'always')
 
 /**
  * @deprecated Use {@link QueryBooleanOption}, the type of `retryOnMount`;
@@ -474,17 +503,30 @@ export type QueryBooleanOption<
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
+  // One function in two forms: a function fits if it fits either one. The
+  // method is checked both ways, like QueryFunction: a definition whose key has
+  // a narrower type still fits where any key is expected, such as an entry of
+  // injectQueries. Options given as an argument, such as to queryOptions(), are
+  // checked before TypeScript types a queryFn that reads its context: with no
+  // data type yet, and a key type narrower than the function's, a function
+  // typed with the data fits the method neither way. The plain form gives that
+  // check the function's data type (see InferLast), and queryFn's data type
+  // replaces it later. NoInfer keeps the plain form's other types and the
+  // method's data and key types out of inference: the key type comes from
+  // queryKey, and a function written for any query doesn't widen the data type
+  // that queryFn gives, or the key type.
   | {
-      // Declared as a method, whose parameter is checked both ways, like
-      // QueryFunction: a definition whose key has a narrower type still fits
-      // where any key is expected, such as an entry of injectQueries. A
-      // method's parameter takes part in inference, though: NoInfer leaves
-      // the data and key types to queryFn and queryKey, so a function written
-      // for any query doesn't widen them.
       option(
         query: QuerySnapshot<NoInfer<TData>, TError, NoInfer<TQueryKey>>,
       ): boolean
     }['option']
+  | ((
+      query: QuerySnapshot<
+        InferLast<TData>,
+        NoInfer<TError>,
+        NoInfer<TQueryKey>
+      >,
+    ) => boolean)
 
 /**
  * Retry policy: `true`/`false` to enable/disable, a max retry count, or a
@@ -1084,13 +1126,12 @@ export type DefinedInfiniteQueryResult<
 
 /** Default query options applied to every query unless overridden per-query. */
 export interface DefaultQueryOptions {
-  // A function of the query has a plain function type here, unlike the
-  // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption declare
-  // for narrower keys, which a default never has: a default serves every
-  // query, so a function written for one query's data or error type mustn't
-  // fit. A default's function gets the error typed Error, the error type of a
-  // query that names none, so one typed with those types and no type arguments
-  // fits.
+  // A function of the query has only a plain function type here, without the
+  // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption add for
+  // narrower keys, which a default never has: a default serves every query, so
+  // a function written for one query's data or error type mustn't fit. A
+  // default's function gets the error typed Error, the error type of a query
+  // that names none, so one typed with those types and no type arguments fits.
   /**
    * How long fetched data is considered fresh, in ms, or `'static'`. Defaults
    * to `0`.

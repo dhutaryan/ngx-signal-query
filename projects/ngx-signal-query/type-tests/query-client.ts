@@ -12,6 +12,7 @@ import {
   type FetchMeta,
   type FetchStatus,
   type InfiniteData,
+  type QueryBooleanOption,
   type QueryClient,
   type QueryKey,
   type QueryState,
@@ -166,6 +167,19 @@ client.query({
   },
 })
 
+// Beside such a query function, an option's function typed with the data alone
+// fits, and the promise has the data type of queryFn.
+const unlessFailed: QueryBooleanOption<Todo> = ({ state }) =>
+  state.status !== 'error'
+
+expectTypeOf(
+  client.query({
+    queryKey: ['todo', id],
+    queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),
+    enabled: unlessFailed,
+  }),
+).resolves.toEqualTypeOf<Todo>()
+
 // retry and retryDelay get the error with the query's error type.
 const detail = queryOptions<Todo, ApiError>({
   queryKey: ['todo', id],
@@ -308,6 +322,23 @@ client.infiniteQuery({
   initialPageParam: 0,
   getNextPageParam: (lastPage) => lastPage.nextCursor,
 })
+
+// Beside such a query function, an option's function typed with the list's
+// data fits, and the promise has the pages' type.
+const unlessPagesFailed: QueryBooleanOption<InfiniteData<TodoPage, number>> = ({
+  state,
+}) => state.status !== 'error'
+
+expectTypeOf(
+  client.infiniteQuery({
+    queryKey: ['todos', 'pages'],
+    queryFn: ({ pageParam }) =>
+      http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    enabled: unlessPagesFailed,
+  }),
+).resolves.toEqualTypeOf<InfiniteData<TodoPage, number>>()
 
 // retry and retryDelay get the error with the list's error type.
 const typedList = infiniteQueryOptions<TodoPage, ApiError, QueryKey, number>({
