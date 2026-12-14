@@ -1,6 +1,6 @@
 // Type tests for withMutationCache and a mutation's meta: compiled by
 // `pnpm test:types`, never run.
-import type { HttpClient } from '@angular/common/http'
+import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { inject } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
 import {
@@ -24,8 +24,9 @@ expectTypeOf<MutationMeta>().toEqualTypeOf<Record<string, unknown>>()
 
 // The callbacks
 
-// Each gets the run as a snapshot. One callback serves every mutation, so
-// everything else is unknown.
+// Each gets the run as a snapshot. One callback serves every mutation, so the
+// data, the variables and the context are unknown, and the error is an Error,
+// the error type of a mutation that names none.
 withMutationCache({
   onMutate: (variables, mutation) => {
     expectTypeOf(variables).toBeUnknown()
@@ -38,18 +39,29 @@ withMutationCache({
     expectTypeOf(mutation).toEqualTypeOf<MutationSnapshot>()
   },
   onError: (error, variables, context, mutation) => {
-    expectTypeOf(error).toBeUnknown()
+    expectTypeOf(error).toEqualTypeOf<Error>()
     expectTypeOf(variables).toBeUnknown()
     expectTypeOf(context).toBeUnknown()
     expectTypeOf(mutation).toEqualTypeOf<MutationSnapshot>()
   },
   onSettled: (data, error, variables, context, mutation) => {
     expectTypeOf(data).toBeUnknown()
-    expectTypeOf(error).toBeUnknown()
+    expectTypeOf(error).toEqualTypeOf<Error | null>()
     expectTypeOf(variables).toBeUnknown()
     expectTypeOf(context).toBeUnknown()
     expectTypeOf(mutation).toEqualTypeOf<MutationSnapshot>()
   },
+})
+
+// So one written for a mutation's own error type doesn't fit there.
+declare function showStatus(error: HttpErrorResponse | null): void
+
+withMutationCache({
+  // @ts-expect-error -- it reads HttpErrorResponse; the callbacks get an Error
+  onError: (error: HttpErrorResponse) => showStatus(error),
+  // @ts-expect-error -- it reads HttpErrorResponse; the callbacks get an Error
+  onSettled: (_data: unknown, error: HttpErrorResponse | null) =>
+    showStatus(error),
 })
 
 // The snapshot holds the state, the meta and the key.

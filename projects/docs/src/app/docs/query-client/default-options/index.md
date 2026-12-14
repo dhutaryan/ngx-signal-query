@@ -40,8 +40,8 @@ For queries, these ten:
 type DefaultQueryOptions = {
   staleTime?: StaleTimeValue
   gcTime?: number
-  retry?: RetryValue
-  retryDelay?: RetryDelayValue
+  retry?: RetryValue<Error>
+  retryDelay?: RetryDelayValue<Error>
   structuralSharing?: StructuralSharingValue
   refetchOnWindowFocus?: RefetchOnValue
   refetchOnReconnect?: RefetchOnValue
@@ -55,15 +55,15 @@ For mutations, the retry policy and the hooks that report how a write ended:
 
 ```ts
 type DefaultMutationOptions = {
-  retry?: RetryValue
-  retryDelay?: RetryDelayValue
+  retry?: RetryValue<Error>
+  retryDelay?: RetryDelayValue<Error>
   onSuccess?: (data, variables, context) => unknown
   onError?: (error, variables, context) => unknown
   onSettled?: (data, error, variables, context) => unknown
 }
 ```
 
-Their arguments are typed `unknown`: one default serves every mutation, whatever its data and error types, so narrow them before use.
+The hooks get the error typed `Error`, the error type of a mutation that names none, and the data, the variables and the context typed `unknown`: one default serves every mutation, whatever its types, so narrow those before use.
 
 The rest is inherently per-query or per-mutation, so there's nothing to default there: a query's `queryKey`, `queryFn`, `enabled` and `initialData`; a mutation's `mutationFn`, and its `onMutate`, which builds the `context` for that mutation's own hooks.
 
