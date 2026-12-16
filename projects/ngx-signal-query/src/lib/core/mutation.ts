@@ -24,12 +24,16 @@ import {
 
 import type { MutationCache, MutationCacheNotifyEvent } from './mutation-cache'
 import type { MutationCacheCallbacks } from './mutation-cache-callbacks'
+import type { MutationScopes, ScopeTurn } from './mutation-scopes'
 import { countFailure, defaultRetryDelay, retryer } from './retryer'
 import type { MutationMeta, RetryDelayValue, RetryValue } from './types'
 import { deferred, isPromiseLike } from './utils'
 import { requestOutsideZone } from './zone'
 
-/** Lifecycle status of a mutation: not yet run, running (hooks included), succeeded, or failed. */
+/**
+ * Lifecycle status of a mutation: not yet run, pending (running, hooks
+ * included, or waiting for its turn in its scope), succeeded, or failed.
+ */
 export type MutationStatus = 'idle' | 'pending' | 'success' | 'error'
 
 /**
@@ -38,6 +42,15 @@ export type MutationStatus = 'idle' | 'pending' | 'success' | 'error'
  * {@link MutationFilters}).
  */
 export type MutationKey = readonly unknown[]
+
+/**
+ * The queue that a mutation sends its writes through: runs whose scopes have
+ * the same `id` send them one after another (see {@link MutationOptions}).
+ */
+export type MutationScope = {
+  /** Names the queue, such as `todo-1` for the writes of one todo. */
+  id: string
+}
 
 /**
  * Selects the runs of mutations by their key and status.
@@ -70,6 +83,12 @@ export type MutationState<
 > = {
   /** The run's {@link MutationStatus}. */
   status: MutationStatus
+  /**
+   * Whether the run waits for its turn in its scope (see
+   * {@link MutationOptions}): it's `'pending'`, and its write isn't sent yet.
+   * If it fails before its turn comes, this stays `true` for its hooks.
+   */
+  isPaused: boolean
   /** Data the run resolved with, or `undefined`. */
   data: TData | undefined
   /** Error the run failed with, or `null`. */
@@ -139,6 +158,28 @@ export type MutationOptions<
    * made under. A mutation without a key is never reset this way.
    */
   mutationKey?: MutationKey
+  /**
+   * Puts the mutation's writes in a queue: runs whose scopes have the same
+   * `id` send theirs one after another, in the order of their `mutate()`
+   * calls, whichever component or service makes the calls. Each waits until
+   * the run before it is done, hooks included; a run that fails lets the next
+   * one go. Without a scope, a write goes out at once.
+   *
+   * Only the write waits: `onMutate` runs at once, so an optimistic update
+   * shows as the user acts. A run that waits is `'pending'`, with `isPaused`
+   * true. `mutationFn` is called when its turn comes, so what it writes
+   * should come from its variables: a signal it reads may have changed by
+   * then.
+   *
+   * A run that waits goes out in its turn even if its component is destroyed
+   * meanwhile. The client's `clear()` cancels it: it fails with a
+   * {@link CancelledError}, and its write is never sent.
+   *
+   * Neither `mutationFn` nor a hook may wait for a later write of the same
+   * scope: that write waits for this run to be done, so both would wait
+   * forever.
+   */
+  scope?: MutationScope
   /** Retry policy. Defaults to no retry (writes are not idempotent). */
   retry?: RetryValue<TError>
   /** Delay between retries. See {@link RetryDelayValue}. */
@@ -158,7 +199,11 @@ export type MutationOptions<
     variables: TVariables,
     context: TContext | undefined,
   ) => Promise<unknown> | unknown
-  /** Runs after a failed `mutationFn` or `onMutate`. If it returns a promise, `onSettled` waits for it. */
+  /**
+   * Runs after a failed `mutationFn` or `onMutate`, or once the client's
+   * `clear()` cancels the run while it waits for its turn (see `scope`). If it
+   * returns a promise, `onSettled` waits for it.
+   */
   onError?: (
     error: TError,
     variables: TVariables,
@@ -206,9 +251,9 @@ export type MutationSnapshot<
   /** The `meta` of the mutation's options, if they have one. */
   readonly meta: MutationMeta | undefined
   /** The `mutationKey` of the mutation's options, if they have one. */
-  // Optional, unlike meta: an app's test that builds a snapshot by hand
-  // still compiles, the way it did before keys (see Mutation#snapshot for
-  // the one that the callbacks, select and the events get).
+  // Optional, unlike meta, so that a snapshot that an app's test builds by
+  // hand needs none (see Mutation#snapshot for the one that the callbacks,
+  // select and the events get).
   readonly mutationKey?: MutationKey
 }
 
@@ -307,7 +352,7 @@ export type MutationResult<
   /**
    * Resets the state to `idle`. It forgets the result and doesn't stop the
    * request: a run in flight finishes and fires its hooks and the callbacks
-   * of its call.
+   * of its call, and one that waits for its turn in its scope still goes out.
    */
   reset: () => void
   /** Data from the last successful run, or `undefined`. */
@@ -320,8 +365,16 @@ export type MutationResult<
   status: Signal<MutationStatus>
   /** Whether the mutation has not been run yet. */
   isIdle: Signal<boolean>
-  /** Whether the mutation is running, its hooks included. */
+  /**
+   * Whether the mutation is running, its hooks included, or waits for its
+   * turn in its scope.
+   */
   isPending: Signal<boolean>
+  /**
+   * Whether the latest run waits for its turn in its scope (see
+   * {@link MutationOptions}): its write isn't sent yet.
+   */
+  isPaused: Signal<boolean>
   /** Whether the last run succeeded. */
   isSuccess: Signal<boolean>
   /** Whether the last run failed. */
@@ -341,6 +394,7 @@ export function getInitialState<
 >(): MutationState<TData, TError, TVariables, TContext> {
   return {
     status: 'idle',
+    isPaused: false,
     data: undefined,
     error: null,
     variables: undefined,
@@ -365,6 +419,8 @@ export type MutationConfig<TData, TError, TVariables, TContext> = {
    * its changes.
    */
   cache: Pick<MutationCache, 'remove' | 'emit'>
+  /** The queues of the scopes, which a run with a scope takes its turn in. */
+  scopes: Pick<MutationScopes, 'join'>
   /**
    * The app's pending tasks: each run holds one until its last hook is done.
    */
@@ -408,6 +464,7 @@ export class Mutation<
   #observers = 0
   readonly #options: MutationOptions<TData, TError, TVariables, TContext>
   readonly #cache: Pick<MutationCache, 'remove' | 'emit'>
+  readonly #scopes: Pick<MutationScopes, 'join'>
   readonly #pendingTasks: Pick<PendingTasks, 'add'>
   readonly #zone: Pick<NgZone, 'run' | 'runOutsideAngular'>
   readonly #reportError: (error: unknown) => void
@@ -417,6 +474,7 @@ export class Mutation<
     mutationId,
     options,
     cache,
+    scopes,
     pendingTasks,
     zone,
     reportError,
@@ -425,6 +483,7 @@ export class Mutation<
     this.mutationId = mutationId
     this.#options = options
     this.#cache = cache
+    this.#scopes = scopes
     this.#pendingTasks = pendingTasks
     this.#zone = zone
     this.#reportError = reportError
@@ -448,8 +507,10 @@ export class Mutation<
   /**
    * Unlike a query, losing its last observer does not cancel a mutation: the
    * write has most likely reached the server already, so it must be allowed to
-   * land and run its hooks. It is only dropped from the cache once it has both
-   * settled and been abandoned — whichever of the two happens last.
+   * land and run its hooks. One that still waits for its turn in its scope
+   * goes out too: the user asked for that write, and only clear() cancels it.
+   * A mutation is only dropped from the cache once it has both settled and
+   * been abandoned — whichever of the two happens last.
    */
   removeObserver(): void {
     if (this.#observers === 0) return
@@ -482,9 +543,14 @@ export class Mutation<
     // whenStable() wait for the run, whatever its mutationFn sends the write
     // with. A run that outlives its component holds it all the same.
     const removeTask = this.#pendingTasks.add()
+    // Its place in the queue of its scope, taken before onMutate runs: the
+    // writes go out in the order of the mutate() calls, however long each
+    // onMutate takes.
+    const turn = this.#scopes.join(this.#options.scope)
 
     this.#state.set({
       status: 'pending',
+      isPaused: turn.wait !== undefined,
       data: undefined,
       error: null,
       variables,
@@ -496,12 +562,13 @@ export class Mutation<
     this.#emitUpdated('pending')
 
     // The outcome is fixed before the hooks that report it run: by the app's
-    // onMutate, the mutation's own and then the write. Either onMutate calls
-    // the write off when it fails. A hook that fails after that
+    // onMutate, the mutation's own, the wait for its turn and then the write.
+    // Either onMutate calls the write off when it fails, and so does clear()
+    // while the run waits (see MutationScopes). A hook that fails after that
     // can't turn a write that went through into an error. The run stays
     // pending, and in the cache, until its last hook is done. Nothing stops
-    // it before that: the write has most likely reached the server (see
-    // removeObserver), so clearing the cache only forgets the run.
+    // it once its write is sent: that has most likely reached the server (see
+    // removeObserver), so clearing the cache only forgets the run then.
     awaitHook(() => this.#callbacks.onMutate?.(variables, this.snapshot()))
       .pipe(
         // Only the mutation's own onMutate makes the context.
@@ -513,6 +580,7 @@ export class Mutation<
           this.#state.update((state) => ({ ...state, context }))
           this.#emitUpdated('pending')
         }),
+        concatMap(() => this.#waitForTurn(turn)),
         concatMap(() => this.#request(variables)),
         map(
           (data): Outcome<TData, TError> => ({
@@ -538,6 +606,8 @@ export class Mutation<
         this.#state.update((state) => ({
           ...state,
           ...outcome,
+          // A run that failed before its turn came was still paused.
+          isPaused: false,
           ...(outcome.status === 'error' && countFailure(state, outcome.error)),
         }))
         this.#emitUpdated(outcome.status)
@@ -552,6 +622,9 @@ export class Mutation<
           run.reject(outcome.error)
         }
 
+        // The run is done, so the next one of its scope may send its write.
+        turn.end()
+
         // Last: whatever waits for the app to settle finds the outcome in.
         removeTask()
       })
@@ -563,8 +636,8 @@ export class Mutation<
    * What the app's callbacks, the `select` of {@link injectMutationState}
    * and the cache's subscribers get of the run: its current state, and the
    * meta and key of its options. A run without a key gets no `mutationKey`
-   * field, so its snapshot is what it was before keys: an app's test that
-   * compares a whole snapshot still passes.
+   * field, so an app's test that compares a whole snapshot doesn't have to
+   * list it.
    */
   snapshot(): MutationSnapshot<TData, TError, TVariables, TContext> {
     const { meta, mutationKey } = this.#options
@@ -574,6 +647,21 @@ export class Mutation<
       meta,
       ...(mutationKey && { mutationKey }),
     }
+  }
+
+  /**
+   * Waits for the run's turn in its scope, unless it's its turn already. Only
+   * the write waits for it: onMutate has run by then.
+   */
+  #waitForTurn({ wait }: ScopeTurn): Observable<void> {
+    if (!wait) return of(undefined)
+
+    return wait.pipe(
+      tap(() => {
+        this.#state.update((state) => ({ ...state, isPaused: false }))
+        this.#emitUpdated('pending')
+      }),
+    )
   }
 
   /** Sends the write, retrying as `retry` allows, and emits its data once. */
@@ -702,7 +790,7 @@ export class Mutation<
   }
 
   /**
-   * A run nobody observes any more, and which is no longer in flight, has
+   * A run nobody observes any more, and which is no longer pending, has
    * nothing left to report — drop it. Called from both ends, since the two
    * conditions can be met in either order: a superseded run may settle later,
    * and a settled run may be abandoned later.

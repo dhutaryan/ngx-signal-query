@@ -47,11 +47,12 @@ export function resolveRetryDelay<TError>(
  * failure of its last attempt, that failure is already the failureReason and
  * isn't counted again. A response that one of the caller's checks rejects is
  * such a failure too (see RetryerConfig.final). Any other failure counts one
- * more: an onMutate that throws before the attempts, or a failure found after
- * them, such as a structuralSharing function that throws or a mutationFn
- * whose Observable completes without a value. The count is checked as well
- * because an error can be null, and failureReason is null until a failure is
- * counted.
+ * more: one before the attempts, such as an onMutate that throws or a run
+ * cancelled while it waited for its turn (see MutationScopes), or one found
+ * after them, such as a structuralSharing function that throws or a
+ * mutationFn whose Observable completes without a value. The count is
+ * checked as well because an error can be null, and failureReason is null
+ * until a failure is counted.
  *
  * @internal
  */

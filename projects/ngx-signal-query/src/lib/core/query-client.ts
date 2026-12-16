@@ -820,12 +820,19 @@ export class QueryClient {
    * A removed query's data is thrown away and its fetch cancelled; a
    * component still showing its key keeps what it shows until something puts
    * the key back in the cache, such as that component's next poll or
-   * `refetch()`. A mutation in flight isn't stopped: its write
-   * has most likely reached the server, so it finishes and runs its hooks, as
-   * when its component goes away, and a component showing it sees how it
-   * went. The app counts as busy until it's done. A hook that writes data
-   * into the cache puts that key back; one that only updates what's cached,
-   * as `(todos) => todos?.map(…)` does, finds nothing and writes nothing.
+   * `refetch()`.
+   *
+   * A mutation in flight isn't stopped: its write has most likely reached the
+   * server, so it finishes and runs its hooks, as when its component goes
+   * away, and a component showing it sees how it went. The app counts as busy
+   * until it's done. One that waits for its turn in its scope hasn't sent
+   * anything yet, so it's cancelled: once `clear()` has returned, it fails
+   * with a {@link CancelledError}, and its `onError` and `onSettled` run.
+   *
+   * A hook that writes data into the cache puts that key back, such as an
+   * `onError` that rolls an optimistic update back. One that only updates
+   * what's cached, as `(todos) => todos?.map(…)` or
+   * `(todos) => todos && previous` does, finds nothing and writes nothing.
    *
    * @example
    * ```ts

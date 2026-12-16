@@ -31,7 +31,11 @@ export type MutationCacheConfig = {
     context: unknown,
     mutation: MutationSnapshot,
   ) => Promise<unknown> | unknown
-  /** Runs once the write or an `onMutate` fails, with the error, the variables and the context. */
+  /**
+   * Runs once the write or an `onMutate` fails, or `clear()` cancels a run that
+   * waits in its scope (see {@link CancelledError}), with the error, the
+   * variables and the context.
+   */
   onError?: (
     error: Error,
     variables: unknown,

@@ -3776,6 +3776,32 @@ describe('QueryClient', () => {
       ])
     })
 
+    it('reports a run that waits in its scope as pending, and as pending again once its turn comes', fakeAsync(() => {
+      const { mutationFn, answer } = heldWrites()
+      const save = TestBed.runInInjectionContext(() =>
+        injectMutation(() => ({ mutationFn, scope: { id: 'list-1' } })),
+      )
+      const changes: unknown[] = []
+
+      save.mutate('milk')
+      client.mutationEvents.subscribe((event) => {
+        if (event.type !== 'updated') return
+
+        const { variables, isPaused } = event.mutation.state
+
+        changes.push([event.action.type, variables, isPaused])
+      })
+      save.mutate('bread')
+      expect(changes).toEqual([['pending', 'bread', true]])
+
+      answer('milk')
+      flushMicrotasks()
+      expect(changes.slice(1)).toEqual([
+        ['success', 'milk', false],
+        ['pending', 'bread', false],
+      ])
+    }))
+
     it('reports a write that fails: each failed attempt, the last one too, then the error', fakeAsync(() => {
       const attempts: Array<Subject<string>> = []
       const save = TestBed.runInInjectionContext(() =>

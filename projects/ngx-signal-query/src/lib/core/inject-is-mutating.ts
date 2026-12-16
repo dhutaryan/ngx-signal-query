@@ -11,12 +11,13 @@ import { QueryClient } from './query-client'
 
 /**
  * Returns a signal with the number of mutations currently pending, including
- * those still running their hooks — useful for a global "saving…" indicator.
+ * those still running their hooks or waiting for their turn in their scope —
+ * useful for a global "saving…" indicator.
  *
  * Must run in an injection context, or be given an explicit `injector`.
  *
  * @param options - Optional `injector` to use outside an injection context.
- * @returns A `Signal<number>` of in-flight mutations.
+ * @returns A `Signal<number>` of pending mutations.
  *
  * @example
  * ```ts

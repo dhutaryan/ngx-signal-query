@@ -4,6 +4,7 @@ import { of, Subject, throwError } from 'rxjs'
 import { settled } from '../../spec-helpers/promises'
 import { Mutation, type MutationOptions, type MutationState } from './mutation'
 import { MutationCache } from './mutation-cache'
+import { MutationScopes } from './mutation-scopes'
 import { deferred } from './utils'
 
 describe('Mutation', () => {
@@ -78,6 +79,7 @@ describe('Mutation', () => {
         mutationId: 1,
         options,
         cache,
+        scopes: new MutationScopes(),
         pendingTasks: {
           add: () => {
             tasks.held++

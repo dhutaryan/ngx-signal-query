@@ -110,8 +110,11 @@ protected readonly addTodo = injectMutation(() => ({
   },
 
   onError: (_error, _title, context) => {
-    // Put the snapshot back; nothing, if the list wasn't loaded.
-    this.#client.setQueryData<Todo[]>(['todos'], context?.previous)
+    // Put the snapshot back, if the list is cached.
+    this.#client.setQueryData<Todo[]>(
+      ['todos'],
+      (todos) => todos && context?.previous,
+    )
   },
 
   onSettled: () => {
@@ -127,7 +130,7 @@ Every query reading `['todos']` shows the new row at once, and any of them rever
 - **`onError`** — restore the snapshot from `context`.
 - **`onSettled`** — invalidate, so the optimistic guess is replaced by real server data whether it succeeded or failed.
 
-The write goes only into a list that's loaded. A default such as `(todos = [])` would give a key nothing has fetched a list of just the new row, which a component showing the key later takes as the whole list. See [Manual Cache Updates](/query-client/manual-cache-updates).
+The write goes only into a list that's loaded. A default such as `(todos = [])` would give a key nothing has fetched a list of just the new row, which a component showing the key later takes as the whole list. See [Manual Cache Updates](/query-client/manual-cache-updates). The rollback goes only into a list that's still cached: once [`clear()`](/query-client/cancellation-and-removal#clear--empty-the-cache) has emptied the cache on logout, it doesn't bring the previous user's list back.
 
 With the list's key from its `queryOptions()` definition, such as `this.#queries.list().queryKey`, there's no `<Todo[]>` to write, or to get wrong: `getQueryData` and `setQueryData` take the type from the key (see [Query Options](/queries/query-options#the-key-carries-the-data-type)).
 
@@ -156,13 +159,14 @@ onMutate: (updated) => {
     (todo) => todo && updated,
   )
 
-  return { previous, id: updated.id }
+  return { previous }
 },
 
-onError: (_error, _updated, context) => {
-  if (context) {
-    this.#client.setQueryData(['todos', 'detail', context.id], context.previous)
-  }
+onError: (_error, updated, context) => {
+  this.#client.setQueryData<Todo>(
+    ['todos', 'detail', updated.id],
+    (todo) => todo && context?.previous,
+  )
 },
 ```
 
@@ -192,7 +196,7 @@ protected readonly deleteTodo = injectMutation(() => ({
   onError: (_error, _id, context) => {
     // The keys carry the type: no generic here.
     context?.previous.forEach(([key, todos]) =>
-      this.#client.setQueryData(key, todos),
+      this.#client.setQueryData(key, (cached) => cached && todos),
     )
   },
 

@@ -1203,7 +1203,11 @@ export interface DefaultMutationOptions {
     variables: unknown,
     context: unknown,
   ) => Promise<unknown> | unknown
-  /** Runs after a failed write or `onMutate`, for a mutation without its own `onError`. */
+  /**
+   * Runs after a failed write or `onMutate`, or once `clear()` cancels a run
+   * that waits in its scope (see {@link CancelledError}), for a mutation
+   * without its own `onError`.
+   */
   onError?: (
     error: Error,
     variables: unknown,

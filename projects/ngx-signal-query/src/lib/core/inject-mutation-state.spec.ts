@@ -85,6 +85,7 @@ describe('injectMutationState', () => {
       expect(states()).toEqual([
         {
           status: 'success',
+          isPaused: false,
           data: 3,
           error: null,
           variables: 3,
@@ -95,6 +96,7 @@ describe('injectMutationState', () => {
         },
         {
           status: 'pending',
+          isPaused: false,
           data: undefined,
           error: null,
           variables: 'milk',
@@ -413,6 +415,7 @@ describe('injectMutationState', () => {
           {
             state: {
               status: 'success',
+              isPaused: false,
               data: 'milk',
               error: null,
               variables: 'milk',

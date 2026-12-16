@@ -71,7 +71,9 @@ readonly logout = injectMutation(() => ({
 }))
 ```
 
-A hook that runs after the clear and writes data into the cache puts that key back. With the user's id in the key, the entry belongs to the previous user: nothing shows it, and it's removed `gcTime` after the write. A save that only updates what's cached, `(todos) => todos?.map(…)`, finds nothing after the clear and writes nothing.
+A mutation that still waits for its turn in its [scope](/mutations/overview#writes-in-order-scope) hasn't sent anything, so it's cancelled: its write never goes out, and its `onError` and `onSettled` get a `CancelledError`. If your `onError` shows a message, let it [skip that error](/query-client/cancellation-and-removal#what-waiting-code-gets), or the login page says that a save failed.
+
+A hook that runs after the clear and writes data into the cache puts that key back. With the user's id in the key, the entry belongs to the previous user: nothing shows it, and it's removed `gcTime` after the write. A save that only updates what's cached, `(todos) => todos?.map(…)`, finds nothing after the clear and writes nothing, and so does a [rollback](/mutations/optimistic-updates#approach-2-writing-to-the-cache) written as `(todos) => todos && previous`.
 
 ## What waiting code gets
 
@@ -80,7 +82,7 @@ A call that waits for a fetch you cancel or remove still settles:
 - After **`cancelQueries`**, a `query()`, `infiniteQuery()` or `fetchQuery()` waiting for the fetch resolves with the data the cache holds or, if it holds none yet, rejects with a `CancelledError`.
 - After **`removeQueries`** or **`clear`**, it rejects with a `CancelledError`, even if the query had data: the data is gone.
 - `refetch()` and `invalidateQueries()` never reject: they resolve either way.
-- A mutation's `mutateAsync()` settles as the mutation does: `clear()` doesn't stop it.
+- A mutation's `mutateAsync()` settles as the mutation does: `clear()` doesn't stop one in flight, and one that waits in its scope rejects with a `CancelledError`.
 
 A `CancelledError` doesn't mean the request failed. Tell the two apart with `instanceof`:
 

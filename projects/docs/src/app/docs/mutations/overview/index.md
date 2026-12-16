@@ -36,7 +36,7 @@ A mutation has **four** states — one more than a query, because it starts out 
 | `status()` | meaning |
 | --- | --- |
 | `'idle'` | not run yet (or `reset()` was called, or [its key changed](#when-the-key-changes)) |
-| `'pending'` | running right now |
+| `'pending'` | running right now, or waiting for its turn in a [scope](/mutations/overview#writes-in-order-scope) |
 | `'success'` | the last run succeeded; `data()` holds the result |
 | `'error'` | the last run failed; `error()` holds the failure |
 
@@ -201,6 +201,41 @@ Catch what it rejects with, or wait with `Promise.allSettled()` as above. As wit
 
 The promise settles once the run is done, even if the component is gone by then, and the code after `await` runs either way. For a reaction that should stop with the component, such as closing a dialog, pass [callbacks for the call](#callbacks-for-one-call) instead.
 
+## Writes in order: `scope`
+
+Each `mutate()` is a run of its own and sends its write at once, so two of them can be in flight together. Both reach the server, and both fire their hooks and their callbacks. The signals track the **latest** run: an earlier one that lands later won't hijack `data()`. But nothing keeps the server from handling the two in the other order. Of two saves of one title, the older one can win there, while `data()` shows the newer.
+
+When the order matters, such as for an autosave, give the mutation a `scope`. Runs whose scopes have the same `id` send their writes one after another, in the order of their `mutate()` calls:
+
+```ts
+export class TodoPage {
+  readonly #http = inject(HttpClient)
+  readonly id = input.required<number>()
+
+  // Saved as the user types: each save waits for the one before.
+  protected readonly saveTitle = injectMutation(() => ({
+    mutationFn: ({ id, title }: Pick<Todo, 'id' | 'title'>) =>
+      this.#http.patch<Todo>(`/api/todos/${id}`, { title }),
+    scope: { id: `todo-${this.id()}` },
+  }))
+}
+```
+
+- **The `id` names the queue.** Every write with that `id` goes through it, whichever component or service makes the call: the title here and the checkbox in the list, say.
+- **A write waits until the run before it is done**, its retries and its hooks included. If that run fails, the next one goes all the same. It goes out a moment later, so a test calls `flushMicrotasks()` before it looks for it.
+- **Only the write waits.** `onMutate` runs at once, so an optimistic update shows as the user acts. `mutationFn` is called when the write's turn comes, so take what it writes from its variables, as above: by then, `this.id()` may be another todo's.
+- **A run that waits is `'pending'`**, so `isPending()` is `true` and `injectIsMutating()` counts it. `isPaused()` is `true` as well, until its turn comes.
+- **It goes out even if you leave.** Neither `reset()` nor destroying the component stops it. Only the client's [`clear()`](/query-client/cancellation-and-removal#clear--empty-the-cache) cancels it.
+- **Don't wait for a later write of the same scope**, in `mutationFn` or in a hook, as `onSuccess: () => this.publish.mutateAsync(id)` would: the two would wait for each other forever. Call `mutate()` there instead, which waits for nothing.
+
+A scope keeps the order but skips nothing: ten quick edits go out as ten requests, one by one. To send fewer, debounce the input too.
+
+If a second write shouldn't be made at all, as on a double click, guard the trigger instead:
+
+```html
+<button (click)="add(title())" [disabled]="addTodo.isPending()">Add</button>
+```
+
 ## Mutations don't retry
 
 Queries retry three times [by default](/important-defaults). Mutations **don't retry at all**, and that's deliberate: a write isn't necessarily idempotent, and quietly re-sending a `POST` can create the same record twice.
@@ -258,11 +293,5 @@ A few sharp edges, especially if you're arriving from TanStack Query.
 **Hooks can be async.** A hook that returns a promise holds up the next one: `onSettled` waits for an async `onSuccess`, and the mutation stays `'pending'` — and counted by `injectIsMutating` — until its last hook is done. Return a promise, not an Observable: an Observable a hook returns isn't subscribed, so `onSuccess: () => this.#http.post(…)` sends nothing. Wrap it in `firstValueFrom()`. The callbacks passed to `mutate()` hold nothing up: nothing waits for a promise they return.
 
 **A failing hook doesn't undo the write.** If `onSuccess` throws, the mutation still ends in `'success'`, because the write went through, `onSettled` still runs, and `mutateAsync()` resolves with the data; the same goes for `onError` and `onSettled`. The error isn't swallowed: it goes to your app's `ErrorHandler`, once, with zone.js or without, in the browser and during a server render, which still finishes. Only `onMutate` is different: if it fails, the request isn't sent and the mutation ends in `'error'`. (In TanStack Query, a failing `onSuccess` turns the mutation into an error.)
-
-**Calls aren't serialized.** Each `mutate()` is its own independent run, so two of them can be in flight at once and there's no `scope` option to queue them. The signals always track the **latest** run — an earlier one landing later won't hijack `data()` — but both writes do reach the server, and both fire their hooks and their callbacks. If the operation isn't safe to run twice, guard the trigger:
-
-```html
-<button (click)="add(title())" [disabled]="addTodo.isPending()">Add</button>
-```
 
 **Destroying the component doesn't cancel the write.** A mutation that's already in flight runs to completion, and its `onSuccess` / `onError` / `onSettled` still fire. That's deliberate: the request has most likely reached the server already, so aborting it would only skip the cache update and leave the UI showing stale data for a write that actually happened. Emptying the cache with the client's [`clear()`](/query-client/cancellation-and-removal#clear--empty-the-cache) doesn't stop it either: the mutation is forgotten, but it lands and its hooks fire. A `mutate()` that comes after the component is gone, say from a timer or the next step of a promise chain, runs too: the write is sent and its hooks fire. The callbacks passed to `mutate()` are the exception: they belong to the component, so they don't run once it's gone.
