@@ -135,8 +135,6 @@ describe('injectMutation', () => {
       expect(m.error()?.message).toContain('without emitting')
     })
 
-    // Today's rule, which #91 may change on purpose: an upload that reports
-    // its progress, say, ends at the first event.
     it('uses the first value of a stream and lets go of it', () => {
       const stream = new Subject<string>()
       const onSuccess = jasmine.createSpy('onSuccess')

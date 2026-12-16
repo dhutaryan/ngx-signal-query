@@ -216,6 +216,39 @@ injectMutation(() => ({
 
 To turn retries on for every mutation, set `mutations: { retry }` in [Default Options](/query-client/default-options), but only if every write in your app is safe to repeat.
 
+## Only the first value is used
+
+As with a query, the first value the `Observable` emits is the result, and the mutation unsubscribes once it has it. A regular `HttpClient` request emits just one value, the response, so it needs nothing more. If yours emits several, let only the result through, such as the last value with `last()`.
+
+An upload that reports its progress emits events instead, and the first one only says that the request was sent. Returned as it is, it ends the mutation in `'success'` with that event as the data, and the upload is cancelled. So read the progress on the way, and let only the response through:
+
+```ts
+protected readonly progress = signal(0)
+
+protected readonly upload = injectMutation(() => ({
+  onMutate: () => this.progress.set(0),
+  mutationFn: (file: File) =>
+    this.#http
+      .post<Attachment>('/api/attachments', file, {
+        observe: 'events',
+        reportProgress: true,
+      })
+      .pipe(
+        tap((event) => {
+          if (event.type === HttpEventType.UploadProgress && event.total) {
+            this.progress.set(event.loaded / event.total)
+          }
+        }),
+        filter((event) => event.type === HttpEventType.Response),
+        map((response) => response.body),
+      ),
+}))
+```
+
+`HttpClient` reports upload progress only when it sends with `XMLHttpRequest`. That's the default up to Angular 21, unless you added `withFetch()`. On Angular 22, where `fetch` is the default, add [`withXhr()`](https://angular.dev/guide/http/setup#withxhr), for the browser only: Angular advises against it on the server. Angular 22 also deprecates `reportProgress` in favor of `reportUploadProgress`.
+
+The `Observable` also has to emit something. One that completes without a value ends the mutation in `'error'`, with `Mutation function completed without emitting a value`, even if the write went through. `HttpClient` emits `null` for an empty response, so a `DELETE` answered with a `204` succeeds. For a write of your own that has nothing to return, add `defaultIfEmpty(null)`.
+
 ## Things to know
 
 A few sharp edges, especially if you're arriving from TanStack Query.
