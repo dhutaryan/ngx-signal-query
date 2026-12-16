@@ -1,0 +1,20 @@
+<section class="panel">
+  <h2>
+    A title that saves as you type
+    <small>(issue #145)</small>
+  </h2>
+
+  <p class="hint">
+    Each change in the field is one save, and each save goes out at once. The
+    first save after a pause of {{ staysAwake / 1000 }} s wakes the fake server
+    up and takes {{ asleepLatency }} ms; those that follow take
+    {{ awakeLatency }} ms. So the save sent first can land last. Press
+    <strong>Type it</strong>
+    or type a few letters yourself: the server ends up with the title typed
+    first, while the field and
+    <code>data()</code>
+    show the last one.
+  </p>
+
+  <app-autosave-card />
+</section>

@@ -17,6 +17,7 @@ import { PollingDemo } from './polling/polling-demo/polling-demo'
 import { PromisesDemo } from './promises/promises-demo/promises-demo'
 import { QueriesDemo } from './queries/queries-demo/queries-demo'
 import { RemovalDemo } from './removal/removal-demo/removal-demo'
+import { ScopeDemo } from './scope/scope-demo/scope-demo'
 import { TodosApi } from './mutations/todos-api'
 
 @Component({
@@ -24,6 +25,7 @@ import { TodosApi } from './mutations/todos-api'
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     MutationDemo,
+    ScopeDemo,
     QueriesDemo,
     LazyOptionsDemo,
     InvalidationDemo,
