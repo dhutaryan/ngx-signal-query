@@ -79,6 +79,7 @@ export type {
   MutationKey,
   MutationOptions,
   MutationResult,
+  MutationScope,
   MutationSnapshot,
   MutationState,
   MutationStatus,

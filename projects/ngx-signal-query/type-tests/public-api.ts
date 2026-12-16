@@ -55,6 +55,7 @@ export {
   type MutationMeta,
   type MutationOptions,
   type MutationResult,
+  type MutationScope,
   type MutationSnapshot,
   type MutationState,
   type MutationStateOptions,

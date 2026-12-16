@@ -44,7 +44,10 @@ import { appIsStable } from '../../spec-helpers/stability'
 import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { withDefaultOptions } from '../features/with-default-options'
 import { withMutationCache } from '../features/with-mutation-cache'
+import { CancelledError } from './cancelled-error'
+import { injectIsMutating } from './inject-is-mutating'
 import { injectMutation } from './inject-mutation'
+import { injectMutationState } from './inject-mutation-state'
 import { injectQuery } from './inject-query'
 import type { MutationOptions, MutationResult } from './mutation'
 import { mutationOptions } from './mutation-options'
@@ -2361,8 +2364,9 @@ describe('injectMutation', () => {
   })
 
   describe('after clear()', () => {
-    // clear() forgets every mutation but stops none: as when its component
-    // goes away, a run in flight has most likely reached the server.
+    // clear() forgets every mutation, and stops none in flight: as when its
+    // component goes away, the write has most likely reached the server. What
+    // it does to a run that waits in a scope is in 'scope' below.
 
     it('lets a run in flight finish and run its hooks, and shows how it went', fakeAsync(() => {
       const response = new Subject<string>()
@@ -2803,6 +2807,663 @@ describe('injectMutation', () => {
       expect(onSuccess).toHaveBeenCalledTimes(2)
       expect(onSuccess).toHaveBeenCalledWith('fast result', 'fast', undefined)
       expect(onSuccess).toHaveBeenCalledWith('slow result', 'slow', undefined)
+    }))
+  })
+
+  // Runs whose scopes have the same id send their writes one after another,
+  // in the order of their mutate() calls.
+  describe('scope', () => {
+    const scope = { id: 'todo-1' }
+
+    // A server that notes each write as it comes in, and answers one when
+    // the spec says so. Whatever waits for the answer has run by the time
+    // answer() and fail() return.
+    function server(): {
+      sent: string[]
+      save: (title: string) => Observable<string>
+      answer: (title: string) => void
+      fail: (title: string) => void
+    } {
+      const sent: string[] = []
+      const writes = new Map<string, Subject<string>>()
+      const write = (title: string): Subject<string> => {
+        const found = writes.get(title)
+
+        if (!found) throw new Error(`"${title}" wasn't sent`)
+
+        return found
+      }
+
+      return {
+        sent,
+        save: (title) => {
+          const response = new Subject<string>()
+
+          sent.push(title)
+          writes.set(title, response)
+
+          return response
+        },
+        answer: (title) => {
+          write(title).next(`saved ${title}`)
+          flushMicrotasks()
+        },
+        fail: (title) => {
+          write(title).error(new Error('down'))
+          flushMicrotasks()
+        },
+      }
+    }
+
+    it('sends the writes of two components one after another, in the order of their mutate() calls', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      // Todo 1 on screen twice, such as in a list and on its own page.
+      const [row, page] = [1, 1].map(
+        (todo) =>
+          mountHost(
+            (id: Signal<number>) =>
+              injectMutation(() => ({
+                mutationFn: save,
+                scope: { id: `todo-${id()}` },
+              })),
+            todo,
+          ).created,
+      )
+
+      row.mutate('Buy')
+      page.mutate('Buy milk')
+      row.mutate('Buy oat milk')
+
+      // The first one has nothing to wait for, so it goes out inside mutate().
+      expect(sent).toEqual(['Buy'])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+
+      answer('Buy milk')
+      expect(sent).toEqual(['Buy', 'Buy milk', 'Buy oat milk'])
+
+      answer('Buy oat milk')
+      expect(page.data()).toBe('saved Buy milk')
+      expect(row.data()).toBe('saved Buy oat milk')
+
+      // Nothing is left to wait for, so the next one goes out at once again.
+      page.mutate('Buy bread')
+      expect(sent.at(-1)).toBe('Buy bread')
+    }))
+
+    it('sends a write without a scope, or in another one, at once', () => {
+      const { sent, save } = server()
+
+      setup(() => ({ mutationFn: save, scope })).mutate('Buy milk')
+      setup(() => ({ mutationFn: save })).mutate('Call Ann')
+      setup(() => ({ mutationFn: save, scope: undefined })).mutate('Run')
+      setup(() => ({ mutationFn: save, scope: { id: 'todo-2' } })).mutate(
+        'Rest',
+      )
+
+      expect(sent).toEqual(['Buy milk', 'Call Ann', 'Run', 'Rest'])
+    })
+
+    it('puts each run in the queue that the options name when mutate() is called', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      // The router keeps the page when it moves on to another todo.
+      const {
+        created: rename,
+        value: id,
+        fixture,
+      } = mountHost(
+        (id) =>
+          injectMutation(() => ({
+            mutationFn: save,
+            scope: { id: `todo-${id()}` },
+          })),
+        1,
+      )
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk')
+      id.set(2)
+      fixture.detectChanges()
+      rename.mutate('Call Ann')
+
+      // Todo 2's write doesn't wait for those of todo 1.
+      expect(sent).toEqual(['Buy', 'Call Ann'])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Call Ann', 'Buy milk'])
+    }))
+
+    it('sends the next write when one fails', fakeAsync(() => {
+      const { sent, save, fail } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk')
+      expect(sent).toEqual(['Buy'])
+
+      fail('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('holds the writes behind a run while it retries', fakeAsync(() => {
+      const { sent, save } = server()
+      const attempts: Array<Subject<string>> = []
+      const flaky = setup(() => ({
+        mutationFn: () => {
+          const attempt = new Subject<string>()
+
+          attempts.push(attempt)
+
+          return attempt
+        },
+        scope,
+        retry: 1,
+        retryDelay: 100,
+      }))
+      const rename = setup(() => ({ mutationFn: save, scope }))
+
+      flaky.mutate()
+      rename.mutate('Buy milk')
+      attempts[0].error(new Error('down'))
+      tick(100)
+
+      expect(attempts.length).toBe(2)
+      expect(sent).toEqual([])
+
+      attempts[1].next('saved')
+      flushMicrotasks()
+      expect(sent).toEqual(['Buy milk'])
+    }))
+
+    it('sends the next write once the run before is through its hooks and the callbacks of its call', fakeAsync(() => {
+      const { save, answer } = server()
+      const refetch = deferred()
+      const order: string[] = []
+      const rename = setup(() => ({
+        mutationFn: (title: string) => {
+          order.push(`send ${title}`)
+
+          return save(title)
+        },
+        scope,
+        // Such as a refetch of the list, which it waits for.
+        onSuccess: () => refetch.promise,
+        onSettled: () => order.push('onSettled'),
+      }))
+
+      rename.mutate('Buy', { onSuccess: () => order.push('callback') })
+      rename.mutate('Buy milk')
+      answer('Buy')
+
+      expect(order).toEqual(['send Buy'])
+
+      refetch.resolve()
+      flushMicrotasks()
+
+      expect(order).toEqual([
+        'send Buy',
+        'onSettled',
+        'callback',
+        'send Buy milk',
+      ])
+    }))
+
+    it('sends the next write once the code that awaits the run before has gone on', fakeAsync(() => {
+      const { save, answer } = server()
+      const versions: number[] = []
+      let version = 1
+      const rename = setup(() => ({
+        // Such as for a server that takes a write only with the latest version.
+        mutationFn: (title: string) => {
+          versions.push(version)
+
+          return save(title)
+        },
+        scope,
+      }))
+      const saveTitle = async (title: string): Promise<void> => {
+        await rename.mutateAsync(title)
+        version++
+      }
+
+      void saveTitle('Buy')
+      void saveTitle('Buy milk')
+      answer('Buy')
+
+      expect(versions).toEqual([1, 2])
+    }))
+
+    it('shows a run that waits as pending, with isPaused, until its turn comes', fakeAsync(() => {
+      const { save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const finish = setup(() => ({ mutationFn: save, scope }))
+      const [saving, runs] = TestBed.runInInjectionContext(() => [
+        injectIsMutating(),
+        injectMutationState(() => ({
+          select: ({ state }) => [state.variables, state.isPaused],
+        })),
+      ])
+
+      expect(finish.isPaused()).toBe(false)
+
+      rename.mutate('Buy milk')
+      finish.mutate('Done')
+
+      expect([rename.isPending(), rename.isPaused()]).toEqual([true, false])
+      expect([finish.isPending(), finish.isPaused()]).toEqual([true, true])
+      expect(saving()).toBe(2)
+      expect(runs()).toEqual([
+        ['Buy milk', false],
+        ['Done', true],
+      ])
+
+      answer('Buy milk')
+      expect([finish.isPending(), finish.isPaused()]).toEqual([true, false])
+
+      answer('Done')
+      expect([finish.isPending(), finish.isPaused()]).toEqual([false, false])
+    }))
+
+    it('runs onMutate at once, so an optimistic update shows while its write waits', fakeAsync(() => {
+      const { sent, save } = server()
+      const rename = setup(() => ({
+        mutationFn: save,
+        scope,
+        onMutate: (title: string) =>
+          client.setQueryData<string>(['todo', 1], title),
+      }))
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk')
+
+      expect(client.getQueryData<string>(['todo', 1])).toBe('Buy milk')
+      expect(sent).toEqual(['Buy'])
+    }))
+
+    it('keeps the place of a run whose onMutate takes longer than that of a later one', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const snapshot = deferred()
+      const slow = setup(() => ({
+        mutationFn: save,
+        scope,
+        onMutate: () => snapshot.promise,
+      }))
+      const quick = setup(() => ({ mutationFn: save, scope }))
+
+      slow.mutate('Buy')
+      quick.mutate('Buy milk')
+      flushMicrotasks()
+      expect(sent).toEqual([])
+
+      snapshot.resolve()
+      flushMicrotasks()
+      expect(sent).toEqual(['Buy'])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('waits for an onMutate that still runs when the turn comes, then sends the write', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const snapshot = deferred()
+      const quick = setup(() => ({ mutationFn: save, scope }))
+      const slow = setup(() => ({
+        mutationFn: save,
+        scope,
+        onMutate: () => snapshot.promise,
+      }))
+
+      quick.mutate('Buy')
+      slow.mutate('Buy milk')
+      answer('Buy')
+      expect(sent).toEqual(['Buy'])
+
+      snapshot.resolve()
+      flushMicrotasks()
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it("doesn't let a write overtake the one in flight when the run between them fails in its onMutate", fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const broken = setup(() => ({
+        mutationFn: save,
+        scope,
+        // Fails a microtask later, once the next write waits behind it.
+        onMutate: () => Promise.reject(new Error('no snapshot')),
+      }))
+
+      rename.mutate('Buy')
+      broken.mutate('Never sent')
+      rename.mutate('Buy milk')
+      flushMicrotasks()
+      rename.mutate('Buy oat milk')
+
+      // Neither the write behind the failed run goes out, nor a later one.
+      expect([broken.status(), broken.isPaused()]).toEqual(['error', false])
+      expect(sent).toEqual(['Buy'])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('sends the write of a waiting run even once its component is destroyed, without the callbacks of its call', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const onSuccess = jasmine.createSpy('onSuccess')
+      const closeDialog = jasmine.createSpy('closeDialog')
+      const { fixture, created: rename } = mountHost(() =>
+        injectMutation(() => ({ mutationFn: save, scope, onSuccess })),
+      )
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk', { onSuccess: closeDialog })
+      fixture.destroy()
+      expect(sent).toEqual(['Buy'])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+
+      answer('Buy milk')
+      expect(onSuccess).toHaveBeenCalledTimes(2)
+      expect(closeDialog).not.toHaveBeenCalled()
+      expect(client.getMutationCache().getAll().length).toBe(0)
+    }))
+
+    it('sends the write of a run that reset() forgets while it waits', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const finish = setup(() => ({ mutationFn: save, scope }))
+
+      rename.mutate('Buy milk')
+      finish.mutate('Done')
+      expect(finish.isPaused()).toBe(true)
+
+      finish.reset()
+      expect([finish.status(), finish.isPaused()]).toEqual(['idle', false])
+      expect(sent).toEqual(['Buy milk'])
+
+      answer('Buy milk')
+      expect(sent).toEqual(['Buy milk', 'Done'])
+    }))
+
+    it('shows nothing of a waiting run once the key changes, and still sends its write', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const id = signal(1)
+      const rename = setup(() => ({
+        mutationKey: ['todos', 'rename', id()],
+        mutationFn: save,
+        scope: { id: `todo-${id()}` },
+      }))
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk')
+      expect(rename.isPaused()).toBe(true)
+
+      // At once, before any effect runs.
+      id.set(2)
+      expect([rename.status(), rename.isPaused()]).toEqual(['idle', false])
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('cancels a waiting run on clear(): it fails with a CancelledError, and its write is never sent', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const onError = jasmine.createSpy('onError')
+      const onSettled = jasmine.createSpy('onSettled')
+      const rename = setup<string, Error, string>(() => ({
+        mutationFn: save,
+        scope,
+        onError,
+        onSettled,
+      }))
+
+      rename.mutate('Buy')
+
+      const waiting = settled(rename.mutateAsync('Buy milk'))
+
+      client.clear()
+      flushMicrotasks()
+
+      const cancelled = jasmine.any(CancelledError)
+
+      expect(waiting.error).toBeInstanceOf(CancelledError)
+      expect([rename.status(), rename.isPaused()]).toEqual(['error', false])
+      expect(rename.error()?.message).toBe(
+        'The mutation was cancelled before it was sent',
+      )
+      expect(onError).toHaveBeenCalledOnceWith(cancelled, 'Buy milk', undefined)
+      expect(onSettled).toHaveBeenCalledOnceWith(
+        undefined,
+        cancelled,
+        'Buy milk',
+        undefined,
+      )
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy'])
+      // Nothing is left for the app to wait for.
+      expect(appIsStable()).toBe(true)
+    }))
+
+    it('cancels every waiting run on clear(), in every scope', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const [first, second] = ['todo-1', 'todo-2'].map((id) =>
+        setup(() => ({ mutationFn: save, scope: { id } })),
+      )
+
+      first.mutate('Buy')
+      second.mutate('Call')
+
+      const waiting = [
+        first.mutateAsync('Buy milk'),
+        first.mutateAsync('Buy oat milk'),
+        second.mutateAsync('Call Ann'),
+      ].map((run) => settled(run))
+
+      client.clear()
+      answer('Buy')
+      answer('Call')
+
+      expect(waiting).toEqual(
+        waiting.map(() => ({ error: jasmine.any(CancelledError) })),
+      )
+      expect(sent).toEqual(['Buy', 'Call'])
+    }))
+
+    it('lets the run in flight finish after clear(), and makes a later write of the scope wait for it', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const inFlight = settled(rename.mutateAsync('Buy'))
+
+      rename.mutate('Cancelled')
+      client.clear()
+      rename.mutate('Buy milk')
+      flushMicrotasks()
+      expect(sent).toEqual(['Buy'])
+
+      answer('Buy')
+      expect(inFlight.value).toBe('saved Buy')
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('cancels a waiting run on clear() even while its onMutate still runs', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const snapshot = deferred()
+      const quick = setup(() => ({ mutationFn: save, scope }))
+      const slow = setup(() => ({
+        mutationFn: save,
+        scope,
+        onMutate: () => snapshot.promise,
+      }))
+
+      quick.mutate('Buy')
+
+      const waiting = settled(slow.mutateAsync('Buy milk'))
+
+      client.clear()
+      flushMicrotasks()
+      expect(waiting).toEqual({})
+
+      snapshot.resolve()
+      flushMicrotasks()
+      expect(waiting.error).toBeInstanceOf(CancelledError)
+
+      answer('Buy')
+      expect(sent).toEqual(['Buy'])
+    }))
+
+    it('cancels a waiting run on clear() whose turn came while its onMutate still runs', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const snapshot = deferred()
+      const quick = setup(() => ({ mutationFn: save, scope }))
+      const slow = setup(() => ({
+        mutationFn: save,
+        scope,
+        onMutate: () => snapshot.promise,
+      }))
+
+      quick.mutate('Buy')
+
+      const waiting = settled(slow.mutateAsync('Buy milk'))
+
+      answer('Buy')
+      client.clear()
+      snapshot.resolve()
+      flushMicrotasks()
+
+      expect(waiting.error).toBeInstanceOf(CancelledError)
+      expect(sent).toEqual(['Buy'])
+    }))
+
+    it('cancels the next run when the code that awaits the one before calls clear()', fakeAsync(() => {
+      const { sent, save, fail } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      // Such as a save that fails because the session is over: the code that
+      // awaits it signs the user out.
+      const saveOrSignOut = async (title: string): Promise<void> => {
+        try {
+          await rename.mutateAsync(title)
+        } catch {
+          client.clear()
+        }
+      }
+
+      void saveOrSignOut('Buy')
+
+      const waiting = settled(rename.mutateAsync('Buy milk'))
+
+      fail('Buy')
+
+      expect(waiting.error).toBeInstanceOf(CancelledError)
+      expect(sent).toEqual(['Buy'])
+    }))
+
+    it('makes a write after clear() wait for the hooks of the cancelled runs too', fakeAsync(() => {
+      const { sent, save, answer } = server()
+      const cleanup = deferred()
+      const rename = setup(() => ({
+        mutationFn: save,
+        scope,
+        onError: () => cleanup.promise,
+      }))
+
+      rename.mutate('Buy')
+      rename.mutate('Cancelled')
+      client.clear()
+      rename.mutate('Buy milk')
+      answer('Buy')
+      expect(sent).toEqual(['Buy'])
+
+      cleanup.resolve()
+      flushMicrotasks()
+      expect(sent).toEqual(['Buy', 'Buy milk'])
+    }))
+
+    it('keeps the app busy until the last write in the queue is done', fakeAsync(() => {
+      const { save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+
+      rename.mutate('Buy')
+      rename.mutate('Buy milk')
+
+      answer('Buy')
+      expect(appIsStable()).toBe(false)
+
+      answer('Buy milk')
+      expect(appIsStable()).toBe(true)
+    }))
+
+    // Each run's turn comes from the run before, which may have been started
+    // on the other side of the zone.
+    it('runs the hooks of each run where its mutate() was called from', fakeAsync(() => {
+      const { save, answer } = server()
+      const zone = TestBed.inject(NgZone)
+      const inZone: boolean[] = []
+      const rename = setup(() => ({
+        mutationFn: save,
+        scope,
+        onSuccess: () => inZone.push(NgZone.isInAngularZone()),
+      }))
+
+      // Such as an editor that saves on a timer of its own, and a Save button.
+      zone.runOutsideAngular(() => rename.mutate('autosave'))
+      zone.run(() => rename.mutate('click'))
+      zone.runOutsideAngular(() => rename.mutate('autosave again'))
+
+      answer('autosave')
+      answer('click')
+      answer('autosave again')
+
+      expect(inZone).toEqual([false, true, false])
+    }))
+
+    it('runs the hooks of a cancelled run where its mutate() was called from, once clear() has returned', fakeAsync(() => {
+      const { save } = server()
+      const zone = TestBed.inject(NgZone)
+      const ran: unknown[] = []
+      const rename = setup(() => ({
+        mutationFn: save,
+        scope,
+        onError: (_error: Error, title: string) =>
+          ran.push([title, NgZone.isInAngularZone()]),
+      }))
+
+      rename.mutate('in flight')
+      zone.run(() => rename.mutate('click'))
+      zone.runOutsideAngular(() => rename.mutate('autosave'))
+      zone.run(() => client.clear())
+      expect(ran).toEqual([])
+
+      flushMicrotasks()
+      expect(ran).toEqual([
+        ['click', true],
+        ['autosave', false],
+      ])
+    }))
+
+    it('gets through a long queue of writes that are answered at once', fakeAsync(() => {
+      const first = new Subject<number>()
+      const sent: number[] = []
+      const save = setup(() => ({
+        mutationFn: (n: number) => {
+          sent.push(n)
+
+          return n === 0 ? first : of(n)
+        },
+        scope,
+      }))
+
+      for (let n = 0; n < 1000; n++) save.mutate(n)
+
+      expect(sent).toEqual([0])
+
+      first.next(0)
+      flushMicrotasks()
+
+      expect(sent.length).toBe(1000)
+      expect(save.data()).toBe(999)
     }))
   })
 

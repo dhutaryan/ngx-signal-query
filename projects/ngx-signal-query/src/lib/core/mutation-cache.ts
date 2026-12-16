@@ -10,6 +10,7 @@ import {
   Mutation,
 } from './mutation'
 import { injectMutationCacheCallbacks } from './mutation-cache-callbacks'
+import { MutationScopes } from './mutation-scopes'
 import { lazyPendingTasks } from './pending-tasks'
 import { hashKey, partialMatchKey } from './utils'
 
@@ -22,7 +23,8 @@ import { hashKey, partialMatchKey } from './utils'
  *   done and no component showed it any more, or `'clear'` for the client's
  *   `clear()`;
  * - `updated`: the run's state changed, and `action.type` says how:
- *   `'pending'` the run started, or its `onMutate` gave the context;
+ *   `'pending'` the run started, its `onMutate` gave the context, or its
+ *   turn in its scope came;
  *   `'failed'` an attempt failed, and another follows or the run fails;
  *   `'success'` or `'error'` the run is done, its hooks included;
  * - `observerAdded` and `observerRemoved`: a component started or stopped
@@ -52,6 +54,10 @@ export class MutationCache extends Cache<
   MutationCacheNotifyEvent
 > {
   #lastId = 0
+  // The queues of the runs that have a scope. A run leaves its queue once
+  // it's done, whether the cache holds it longer, for a component that shows
+  // it, or forgot it before that, on clear().
+  readonly #scopes = new MutationScopes()
   // What each mutation it builds needs from the app, having no injector of
   // its own (see MutationConfig). The pending tasks are looked up for each
   // task (see lazyPendingTasks).
@@ -67,6 +73,7 @@ export class MutationCache extends Cache<
       mutationId: ++this.#lastId,
       options,
       cache: this,
+      scopes: this.#scopes,
       pendingTasks: this.#pendingTasks,
       zone: this.#zone,
       reportError: this.#reportError,
@@ -80,6 +87,16 @@ export class MutationCache extends Cache<
     this.emit({ type: 'added', mutation: mutation.snapshot() })
 
     return mutation
+  }
+
+  /**
+   * Forgets every run. One in flight goes on (see Mutation#execute); one that
+   * waits for its turn in its scope is cancelled, since its write isn't sent
+   * yet.
+   */
+  override clear(): void {
+    super.clear()
+    this.#scopes.cancelWaiting()
   }
 
   findAll(

@@ -5,16 +5,23 @@
   </h2>
 
   <p class="hint">
-    Each change in the field is one save, and each save goes out at once. The
-    first save after a pause of {{ staysAwake / 1000 }} s wakes the fake server
-    up and takes {{ asleepLatency }} ms; those that follow take
-    {{ awakeLatency }} ms. So the save sent first can land last. Press
+    Each change in the field is one save. The first save after a pause of
+    {{ staysAwake / 1000 }} s wakes the fake server up and takes
+    {{ asleepLatency }} ms; those that follow take {{ awakeLatency }} ms. Press
     <strong>Type it</strong>
-    or type a few letters yourself: the server ends up with the title typed
-    first, while the field and
-    <code>data()</code>
-    show the last one.
+    or type a few letters yourself.
   </p>
 
-  <app-autosave-card />
+  <p class="hint">
+    Without a scope, each save goes out at once, so the one sent first can land
+    last: the server ends up with the title typed first, while the field and
+    <code>data()</code>
+    show the last one. With a scope, each save waits for the one before, so the
+    last title wins.
+  </p>
+
+  <div class="cards">
+    <app-autosave-card />
+    <app-autosave-card scoped />
+  </div>
 </section>

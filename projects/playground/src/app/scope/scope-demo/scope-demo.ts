@@ -4,8 +4,9 @@ import { AutosaveCard } from '../autosave-card'
 import { ASLEEP_LATENCY, AWAKE_LATENCY, STAYS_AWAKE } from '../autosave-server'
 
 /**
- * Demo of issue #145: each save of a title is sent at once, so the server may
- * store an older one last, and the older title wins.
+ * Demo of issue #145. Without a scope, each save of a title is sent at once,
+ * so the server may store an older one last, and the older title wins. With a
+ * scope, each save waits for the one before, so the last title wins.
  */
 @Component({
   selector: 'app-scope-demo',

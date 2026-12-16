@@ -57,7 +57,10 @@ public add() {
     // … and `context` here is typed as
     // { previous: Todo[] | undefined } | undefined, not `unknown`.
     onError: (_error, _title, context) => {
-      this.#client.setQueryData<Todo[]>(['todos'], context?.previous)
+      this.#client.setQueryData<Todo[]>(
+        ['todos'],
+        (todos) => todos && context?.previous,
+      )
     },
   })
 }

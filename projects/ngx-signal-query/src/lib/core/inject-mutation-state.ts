@@ -47,9 +47,9 @@ export type MutationStateOptions<
  * or service started them, in the order they started: each run's state, or
  * what `select` returns for it.
  *
- * It lists what the mutation cache holds, until `clear()` empties it: the runs
- * in flight, hooks included, and the run that each {@link injectMutation} still
- * shows. A mutation shows its latest run until its next `mutate()` or
+ * It lists what the mutation cache holds, until `clear()` empties it: the
+ * pending runs, hooks included, and the run that each {@link injectMutation}
+ * still shows. A mutation shows its latest run until its next `mutate()` or
  * `reset()`, a change of its `mutationKey`, or the destroy of the component or
  * service where it ran. A run that's done and that no mutation shows leaves the
  * list at once, so the list isn't a history of writes: what has to outlive the

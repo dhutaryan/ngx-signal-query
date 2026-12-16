@@ -130,7 +130,8 @@ export function injectMutation<
     // "Forget the result", not "stop the request": the signals go back to
     // idle, and a run still in flight keeps going and fires its hooks, so the
     // cache stays in step with the server. Cancelling could not un-send the
-    // write anyway, it could only hide the fact that it happened.
+    // write anyway, it could only hide the fact that it happened. A run that
+    // waits for its turn still goes out too (see Mutation#removeObserver).
     const forget = (): void => {
       current()?.removeObserver()
 
@@ -207,7 +208,7 @@ export function injectMutation<
         const options = client.defaultMutationOptions(optionsFn())
 
         // Stop observing the previous run. It isn't cancelled — if it's
-        // still in flight it finishes and fires its hooks; it just no longer
+        // still pending it finishes and fires its hooks; it just no longer
         // feeds the signals below.
         current()?.removeObserver()
 
@@ -254,6 +255,7 @@ export function injectMutation<
       status: computed(() => state().status),
       isIdle: computed(() => state().status === 'idle'),
       isPending: computed(() => state().status === 'pending'),
+      isPaused: computed(() => state().isPaused),
       isSuccess: computed(() => state().status === 'success'),
       isError: computed(() => state().status === 'error'),
       failureCount: computed(() => state().failureCount),

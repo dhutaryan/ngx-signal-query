@@ -85,7 +85,7 @@ The function is read the way a query's options are, so it can read the input, an
 
 ## `injectMutationState`
 
-The counters say how many writes are in flight; `injectMutationState` says which. It's a **signal of the runs that match the filters**, whichever component or service started them, in the order they started. Each item is the run's state, or what `select` returns for it. Here a list marks the todos being deleted, from its own rows, a dialog or a service:
+The counters say how many writes are pending; `injectMutationState` says which. It's a **signal of the runs that match the filters**, whichever component or service started them, in the order they started. Each item is the run's state, or what `select` returns for it. Here a list marks the todos being deleted, from its own rows, a dialog or a service:
 
 ```ts
 export class TodoList {
@@ -114,7 +114,7 @@ The filters take a `status`, unlike those of the counters, and a definition's ke
 
 It lists what the mutation cache holds:
 
-- **every write in flight**, its hooks included, until `clear()` forgets it. A hook that returns `invalidateQueries()` keeps its write listed until the list is fresh, so a deleted row keeps its mark until it's gone;
+- **every pending write**, its hooks included, until `clear()` forgets it. A hook that returns `invalidateQueries()` keeps its write listed until the list is fresh, so a deleted row keeps its mark until it's gone;
 - **the run that each `injectMutation()` still shows**, with its outcome: its latest run, until its next `mutate()` or `reset()`, a change of its key, or the destroy of the component or service where it ran.
 
 A run that's done and that no mutation shows leaves the list at once: it isn't a history of writes. A write sent from a dialog that's closed at once stays listed while it's in flight, but not once it's failed. What has to outlive the component that started a write, such as a message about how it went, belongs in the mutation's own hooks, which run either way.

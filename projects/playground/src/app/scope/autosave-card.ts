@@ -2,8 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  booleanAttribute,
   computed,
   inject,
+  input,
   signal,
 } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
@@ -12,7 +14,7 @@ import { take, timer } from 'rxjs'
 
 import { AutosaveServer, FIRST_TITLE } from './autosave-server'
 
-/** What Type it types, one title after the other. */
+/** The titles that the “Type it” button types, one after the other. */
 const TYPED = ['Buy', 'Buy milk']
 
 /** The pause between them, in ms. */
@@ -20,14 +22,17 @@ const TYPING_PAUSE = 200
 
 /**
  * A title that saves itself as it's typed: each change is one save. It shows
- * the title in the field next to the one the server ends up with.
+ * the title in the field next to the one the server ends up with. With
+ * `scoped`, each save waits for the one before.
  */
 @Component({
   selector: 'app-autosave-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [AutosaveServer],
   template: `
-    <pre>{{ code }}</pre>
+    <h3>{{ scoped() ? 'With a scope' : 'Without a scope' }}</h3>
+
+    <pre>{{ code() }}</pre>
 
     <div class="controls">
       <input
@@ -36,16 +41,10 @@ const TYPING_PAUSE = 200
         [value]="title()"
         (input)="type(field.value)"
       />
-      <button
-        class="primary"
-        (click)="typeIt()"
-        [disabled]="server.inFlight() > 0"
-      >
+      <button class="primary" (click)="typeIt()" [disabled]="busy()">
         Type it: “Buy”, then “Buy milk”
       </button>
-      <button (click)="startOver()" [disabled]="server.inFlight() > 0">
-        Start over
-      </button>
+      <button (click)="startOver()" [disabled]="busy()">Start over</button>
     </div>
 
     <table class="titles">
@@ -57,6 +56,10 @@ const TYPING_PAUSE = 200
         <tr>
           <th><code>save.data()</code></th>
           <td>{{ save.data() ?? '–' }}</td>
+        </tr>
+        <tr>
+          <th><code>save.isPaused()</code></th>
+          <td>{{ save.isPaused() }}</td>
         </tr>
         <tr>
           <th>on the server</th>
@@ -87,6 +90,11 @@ const TYPING_PAUSE = 200
       border: 1px solid #d0d7de;
       border-radius: 6px;
       padding: 0.75rem;
+    }
+
+    h3 {
+      margin: 0 0 0.5rem;
+      font-size: 0.9rem;
     }
 
     pre {
@@ -187,6 +195,8 @@ const TYPING_PAUSE = 200
   `,
 })
 export class AutosaveCard {
+  readonly scoped = input(false, { transform: booleanAttribute })
+
   readonly #destroyRef = inject(DestroyRef)
 
   protected readonly server = inject(AutosaveServer)
@@ -196,20 +206,31 @@ export class AutosaveCard {
 
   protected readonly save = injectMutation(() => ({
     mutationFn: (title: string) => this.server.save(title),
+    scope: this.scoped() ? { id: 'todo-1' } : undefined,
   }))
 
   /** The mutation, as an app would write it. */
-  protected readonly code = `save = injectMutation(() => ({
-  mutationFn: (title: string) =>
-    this.http.patch('/api/todos/1', { title }),
-}))`
+  protected readonly code = computed(() =>
+    [
+      'save = injectMutation(() => ({',
+      '  mutationFn: (title: string) =>',
+      "    this.http.patch('/api/todos/1', { title }),",
+      ...(this.scoped() ? ["  scope: { id: 'todo-1' },"] : []),
+      '}))',
+    ].join('\n'),
+  )
+
+  /** Whether a save is in flight or waits for its turn. */
+  protected readonly busy = computed(
+    () => this.server.inFlight() > 0 || this.save.isPending(),
+  )
 
   /**
    * Whether every save has landed and the server has another title than the
    * field.
    */
   protected readonly wrong = computed(
-    () => this.server.inFlight() === 0 && this.server.title() !== this.title(),
+    () => !this.busy() && this.server.title() !== this.title(),
   )
 
   protected type(title: string): void {

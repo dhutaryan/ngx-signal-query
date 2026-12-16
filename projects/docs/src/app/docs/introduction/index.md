@@ -108,7 +108,10 @@ export class TodoQueries {
         return { previous }
       },
       onError: (_error, _title, context) => {
-        this.#client.setQueryData<Todo[]>(['todos'], context?.previous)
+        this.#client.setQueryData<Todo[]>(
+          ['todos'],
+          (todos) => todos && context?.previous,
+        )
       },
       onSuccess: () => this.#client.invalidateQueries({ queryKey: ['todos'] }),
     })

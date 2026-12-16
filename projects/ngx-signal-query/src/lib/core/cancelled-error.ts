@@ -5,6 +5,10 @@
  * during an `Observable` fetch), or the query was removed
  * (`removeQueries()` or `clear()`, e.g. on sign-out). The request didn't
  * fail, so tell the two apart with `instanceof CancelledError`.
+ *
+ * A mutation fails with it too, when the client's `clear()` cancels it while
+ * it waits for its turn in its scope (see {@link MutationOptions}): its write
+ * was never sent.
  */
 export class CancelledError extends Error {
   constructor(message = 'The query fetch was cancelled') {
