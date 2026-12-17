@@ -214,6 +214,274 @@ describe('injectMutation', () => {
     }))
   })
 
+  // When a run was submitted and what its onMutate returned, for the run that
+  // the other signals show: the latest one, until reset() or a key change.
+  describe('submittedAt and context', () => {
+    // The context of an add: the temporary id of its optimistic row.
+    type Added = { tempId: number }
+
+    it('submittedAt is when mutate() started the latest run, and stays once the run is done', fakeAsync(() => {
+      const writes: Array<Subject<string>> = []
+      const m = setup<string, Error, string>(() => ({
+        mutationFn: () => {
+          const write = new Subject<string>()
+
+          writes.push(write)
+
+          return write
+        },
+      }))
+
+      expect(m.submittedAt()).toBe(0)
+
+      const first = Date.now()
+
+      m.mutate('Buy milk')
+      expect(m.submittedAt()).toBe(first)
+
+      tick(1000)
+      writes[0].next('saved')
+      writes[0].complete()
+      tick()
+
+      // Done a second later, the run still says when it was submitted.
+      expect(m.isSuccess()).toBe(true)
+      expect(m.submittedAt()).toBe(first)
+
+      tick(1000)
+
+      const second = Date.now()
+
+      m.mutate('Buy bread')
+      expect(m.submittedAt()).toBe(second)
+    }))
+
+    it("submittedAt doesn't move once an onMutate that takes a while is done", fakeAsync(() => {
+      const prepared = deferred<Added>()
+      const m = setup(() => ({
+        mutationFn: () => new Subject<string>(),
+        onMutate: () => prepared.promise,
+      }))
+      const submitted = Date.now()
+
+      m.mutate()
+      expect(m.submittedAt()).toBe(submitted)
+
+      tick(2000)
+      prepared.resolve({ tempId: -1 })
+      flushMicrotasks()
+
+      // onMutate is done, two seconds after the mutate() call.
+      expect(m.context()).toEqual({ tempId: -1 })
+      expect(m.submittedAt()).toBe(submitted)
+    }))
+
+    it("submittedAt doesn't move once the app's global onMutate is done either", fakeAsync(() => {
+      const checked = deferred()
+
+      TestBed.resetTestingModule()
+      TestBed.configureTestingModule({
+        providers: [
+          provideQueryClient(
+            // Such as one that makes sure the session is still valid.
+            withMutationCache({ onMutate: () => checked.promise }),
+          ),
+        ],
+      })
+
+      const sent: number[] = []
+      const m = setup(() => ({
+        mutationFn: () => {
+          sent.push(Date.now())
+
+          return new Subject<string>()
+        },
+      }))
+      const submitted = Date.now()
+
+      m.mutate()
+      tick(2000)
+      checked.resolve()
+      flushMicrotasks()
+
+      // The write is out, two seconds after the mutate() call.
+      expect(sent).toEqual([submitted + 2000])
+      expect(m.submittedAt()).toBe(submitted)
+    }))
+
+    it("submittedAt doesn't move while the write is retried", fakeAsync(() => {
+      let attempts = 0
+      const m = setup(() => ({
+        mutationFn: () => {
+          attempts++
+
+          return attempts < 3 ? throwError(() => new Error('down')) : of('ok')
+        },
+        retry: 2,
+        retryDelay: 1000,
+      }))
+      const submitted = Date.now()
+
+      m.mutate()
+      tick(1000)
+
+      // The second attempt failed too, a second after the first.
+      expect(m.failureCount()).toBe(2)
+      expect(m.submittedAt()).toBe(submitted)
+
+      tick(1000)
+
+      expect(m.isSuccess()).toBe(true)
+      expect(m.submittedAt()).toBe(submitted)
+    }))
+
+    it('context is what onMutate returned for the latest run, from the moment it returns', fakeAsync(() => {
+      const writes: Array<Subject<string>> = []
+      const returned: Added[] = []
+      const m = setup<string, Error, string, Added>(() => ({
+        mutationFn: () => {
+          const write = new Subject<string>()
+
+          writes.push(write)
+
+          return write
+        },
+        onMutate: () => {
+          const added = { tempId: -(returned.length + 1) }
+
+          returned.push(added)
+
+          return added
+        },
+      }))
+
+      expect(m.context()).toBeUndefined()
+
+      // While the write is out, and once it's done.
+      m.mutate('Buy milk')
+      expect(m.isPending()).toBe(true)
+      expect(m.context()).toBe(returned[0])
+
+      writes[0].next('saved')
+      writes[0].complete()
+      tick()
+
+      expect(m.isSuccess()).toBe(true)
+      expect(m.context()).toBe(returned[0])
+
+      // The next run's, also once its write has failed.
+      m.mutate('Buy bread')
+      expect(m.context()).toBe(returned[1])
+
+      writes[1].error(new Error('down'))
+      tick()
+
+      expect(m.isError()).toBe(true)
+      expect(m.context()).toBe(returned[1])
+    }))
+
+    it('context is null when onMutate returns null, rather than undefined', () => {
+      const m = setup(() => ({
+        mutationFn: () => of('saved'),
+        // Such as an onMutate that found no list to snapshot.
+        onMutate: (): Added | null => null,
+      }))
+
+      m.mutate()
+
+      expect(m.context()).toBeNull()
+    })
+
+    it("context is undefined until onMutate's promise resolves, rather than the run before's", fakeAsync(() => {
+      const prepared = [deferred<Added>(), deferred<Added>()]
+      let calls = 0
+      const m = setup(() => ({
+        mutationFn: () => new Subject<string>(),
+        onMutate: () => prepared[calls++].promise,
+      }))
+
+      m.mutate()
+      expect(m.context()).toBeUndefined()
+
+      prepared[0].resolve({ tempId: -1 })
+      flushMicrotasks()
+      expect(m.context()).toEqual({ tempId: -1 })
+
+      // The next run shows none while its onMutate runs.
+      m.mutate()
+      expect(m.context()).toBeUndefined()
+
+      prepared[1].resolve({ tempId: -2 })
+      flushMicrotasks()
+      expect(m.context()).toEqual({ tempId: -2 })
+    }))
+
+    it('both go back to 0 and undefined on reset(), and stay there once the write lands', fakeAsync(() => {
+      const write = new Subject<string>()
+      const m = setup(() => ({
+        mutationFn: () => write,
+        onMutate: (): Added => ({ tempId: -1 }),
+      }))
+      const submitted = Date.now()
+
+      m.mutate()
+      expect([m.submittedAt(), m.context()]).toEqual([
+        submitted,
+        { tempId: -1 },
+      ])
+
+      m.reset()
+      expect([m.submittedAt(), m.context()]).toEqual([0, undefined])
+
+      write.next('saved')
+      write.complete()
+      tick()
+
+      expect([m.submittedAt(), m.context()]).toEqual([0, undefined])
+    }))
+
+    it('both go back to 0 and undefined once the key changes, even for an effect declared before the mutation', fakeAsync(() => {
+      // A list's page, which the router keeps for the next list.
+      @Component({ selector: 'app-todo-list-page', template: '' })
+      class ListPage {
+        readonly listId = input.required<number>()
+        readonly seen: Array<[number, number, Added | undefined]> = []
+        // Declared before the mutation, so it's made first, and runs before
+        // the mutation forgets the run of list 1.
+        readonly log = effect(() =>
+          this.seen.push([
+            this.listId(),
+            this.add.submittedAt(),
+            this.add.context(),
+          ]),
+        )
+
+        readonly add = injectMutation(() => ({
+          mutationKey: ['todos', 'add', this.listId()],
+          mutationFn: () => new Subject<string>(),
+          onMutate: (): Added => ({ tempId: -1 }),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(ListPage)
+      const page = fixture.componentInstance
+      const submitted = Date.now()
+
+      fixture.componentRef.setInput('listId', 1)
+      fixture.detectChanges()
+      page.add.mutate()
+      fixture.detectChanges()
+
+      expect(page.seen.at(-1)).toEqual([1, submitted, { tempId: -1 }])
+
+      page.seen.length = 0
+      fixture.componentRef.setInput('listId', 2)
+      fixture.detectChanges()
+
+      expect(page.seen).toEqual([[2, 0, undefined]])
+    }))
+  })
+
   // The key says which mutation a component shows, so once the options give
   // another key, the component no longer shows the run it started under the
   // old one: it goes back to idle, the way reset() does.
@@ -3063,6 +3331,52 @@ describe('injectMutation', () => {
 
       answer('Done')
       expect([finish.isPending(), finish.isPaused()]).toEqual([false, false])
+    }))
+
+    it("keeps a waiting run's submittedAt at its mutate() call once its turn comes", fakeAsync(() => {
+      const { save, answer } = server()
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const finish = setup(() => ({ mutationFn: save, scope }))
+
+      rename.mutate('Buy milk')
+      tick(1000)
+
+      const queued = Date.now()
+
+      finish.mutate('Done')
+      tick(1000)
+      answer('Buy milk')
+
+      // Its turn came a second after the call, and its write is out.
+      expect(finish.isPaused()).toBe(false)
+      expect(finish.submittedAt()).toBe(queued)
+    }))
+
+    it("shows a waiting run's context at once, and keeps it for the hooks once its turn comes", fakeAsync(() => {
+      const { save, answer, fail } = server()
+      const rolledBack: unknown[] = []
+      const rename = setup(() => ({ mutationFn: save, scope }))
+      const add = setup(() => ({
+        mutationFn: save,
+        scope,
+        // The temporary id of the optimistic row.
+        onMutate: () => ({ tempId: -1 }),
+        onError: (_error, _title, context) => rolledBack.push(context),
+      }))
+
+      rename.mutate('Buy milk')
+      add.mutate('Call Ann')
+
+      // onMutate has run, and the write waits.
+      expect(add.isPaused()).toBe(true)
+      expect(add.context()).toEqual({ tempId: -1 })
+
+      answer('Buy milk')
+      expect(add.isPaused()).toBe(false)
+      expect(add.context()).toEqual({ tempId: -1 })
+
+      fail('Call Ann')
+      expect(rolledBack).toEqual([{ tempId: -1 }])
     }))
 
     it('runs onMutate at once, so an optimistic update shows while its write waits', fakeAsync(() => {

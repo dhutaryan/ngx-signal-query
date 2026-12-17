@@ -361,6 +361,11 @@ export type MutationResult<
   error: Signal<TError | null>
   /** Variables from the most recent `mutate()` call. */
   variables: Signal<TVariables | undefined>
+  /**
+   * What `onMutate` returned for the latest run, or what its promise resolved
+   * to: `undefined` until then, and after `reset()` or a key change.
+   */
+  context: Signal<TContext | undefined>
   /** Current {@link MutationStatus}. */
   status: Signal<MutationStatus>
   /** Whether the mutation has not been run yet. */
@@ -383,6 +388,11 @@ export type MutationResult<
   failureCount: Signal<number>
   /** Error of the most recent failure, or `null`. */
   failureReason: Signal<TError | null>
+  /**
+   * Timestamp (ms) when `mutate()` started the latest run, before `onMutate`:
+   * `0` before the first run, and after `reset()` or a key change.
+   */
+  submittedAt: Signal<number>
 }
 
 /** @internal */

@@ -252,6 +252,7 @@ export function injectMutation<
       data: computed(() => state().data),
       error: computed(() => state().error as TError | null),
       variables: computed(() => state().variables),
+      context: computed(() => state().context),
       status: computed(() => state().status),
       isIdle: computed(() => state().status === 'idle'),
       isPending: computed(() => state().status === 'pending'),
@@ -260,6 +261,7 @@ export function injectMutation<
       isError: computed(() => state().status === 'error'),
       failureCount: computed(() => state().failureCount),
       failureReason: computed(() => state().failureReason as TError | null),
+      submittedAt: computed(() => state().submittedAt),
     }
   })
 }
