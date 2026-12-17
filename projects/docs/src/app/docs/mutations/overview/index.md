@@ -64,6 +64,8 @@ That `'idle'` state is the important difference from queries. A query with no da
 
 `variables()` gives you what was passed to the most recent `mutate()` — handy for showing _which_ item is being saved.
 
+`submittedAt()` and `context()` tell you more about that run: when `mutate()` started it, as a timestamp in ms, and what its `onMutate` returned, such as the temporary id of an optimistic row. They're `0` and `undefined` before the first run and after `reset()`.
+
 ## Resetting
 
 The result of a mutation sticks around after it finishes. `reset()` puts it back to `'idle'`, clearing `data()` and `error()`:

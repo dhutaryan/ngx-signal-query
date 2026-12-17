@@ -1,5 +1,6 @@
 // Type tests for what a call of mutate() or mutateAsync() takes, its
-// variables and its callbacks: compiled by `pnpm test:types`, never run.
+// variables and its callbacks, and for the result's context() and
+// submittedAt(): compiled by `pnpm test:types`, never run.
 import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { expectTypeOf } from 'expect-type'
 import {
@@ -28,6 +29,23 @@ const rename = injectMutation(() => ({
 // The result carries the context type that onMutate returns.
 expectTypeOf(rename).toEqualTypeOf<
   MutationResult<Todo, Error, Change, Rollback>
+>()
+
+// context() has that type, as the hooks' context has, and submittedAt() is
+// a timestamp.
+expectTypeOf(rename.context()).toEqualTypeOf<Rollback | undefined>()
+expectTypeOf(rename.submittedAt()).toEqualTypeOf<number>()
+
+// For an onMutate that returns a promise, context() has the type that the
+// promise resolves to.
+const renameWithAsyncSnapshot = injectMutation(() => ({
+  mutationFn: (change: Change) =>
+    http.put<Todo>(`/api/todos/${change.id}`, change),
+  onMutate: async (): Promise<Rollback> => ({ previous: todos }),
+}))
+
+expectTypeOf(renameWithAsyncSnapshot.context()).toEqualTypeOf<
+  Rollback | undefined
 >()
 
 // A call's callbacks get what the mutation's own hooks get: the data, the
@@ -154,9 +172,9 @@ const saveWith = <TVariables>(
 
 void saveWith(rename, change)
 
-// A field typed with three type arguments, as one written before the
+// A field typed with three type arguments, such as one written before the
 // context type was added, still takes a result with a context: its
-// callbacks get the context as unknown.
+// callbacks get the context as unknown, and context() returns unknown.
 const typed: MutationResult<Todo, Error, Change> = rename
 
 typed.mutate(change, {
@@ -164,6 +182,7 @@ typed.mutate(change, {
     expectTypeOf(context).toBeUnknown()
   },
 })
+expectTypeOf(typed.context()).toBeUnknown()
 
 // Callbacks written apart, typed by the mutation's types.
 const reactions: MutateOptions<Todo, Error, Change, Rollback> = {
