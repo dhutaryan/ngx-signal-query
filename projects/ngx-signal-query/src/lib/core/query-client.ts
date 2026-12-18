@@ -14,7 +14,11 @@ import {
 } from './query'
 import { QueryCache, type QueryCacheNotifyEvent } from './query-cache'
 import { MutationCache, type MutationCacheNotifyEvent } from './mutation-cache'
-import type { MutationFilters, MutationOptions } from './mutation'
+import type {
+  DefaultedMutationOptions,
+  MutationFilters,
+  MutationOptions,
+} from './mutation'
 import { defaultRetryDelay } from './retryer'
 import { functionalUpdate, whenAllSettled } from './utils'
 import type {
@@ -221,9 +225,10 @@ export class QueryClient {
 
   /**
    * Fills in what a mutation leaves unset from the configured mutation
-   * defaults, field by field. A field set to `undefined` counts as unset. A
-   * default hook runs in the injection context of the injector that provides
-   * the client.
+   * defaults, field by field, and then `retry` and `retryDelay` from the
+   * built-in ones, so that every run gets both. A field set to `undefined`
+   * counts as unset. A default hook runs in the injection context of the
+   * injector that provides the client.
    *
    * @deprecated The client fills in the defaults for every mutation on its
    *   own; this method goes in 2.0.
@@ -231,7 +236,7 @@ export class QueryClient {
    */
   defaultMutationOptions<TData, TError, TVariables, TContext>(
     options: MutationOptions<TData, TError, TVariables, TContext>,
-  ): MutationOptions<TData, TError, TVariables, TContext> {
+  ): DefaultedMutationOptions<TData, TError, TVariables, TContext> {
     // The defaults' functions are typed for a mutation whose error is an Error
     // (see DefaultMutationOptions): the cast trusts them to take this
     // mutation's error, whatever its type.
@@ -241,8 +246,11 @@ export class QueryClient {
 
     return {
       ...options,
-      retry: options.retry ?? defaults?.retry,
-      retryDelay: options.retryDelay ?? defaults?.retryDelay,
+      // A mutation doesn't retry unless it or the app asks: a write, such as a
+      // POST that creates a record, may not be safe to send twice.
+      retry: options.retry ?? defaults?.retry ?? 0,
+      retryDelay:
+        options.retryDelay ?? defaults?.retryDelay ?? defaultRetryDelay,
       onSuccess: options.onSuccess ?? this.#app.inContext(defaults?.onSuccess),
       onError: options.onError ?? this.#app.inContext(defaults?.onError),
       onSettled: options.onSettled ?? this.#app.inContext(defaults?.onSettled),

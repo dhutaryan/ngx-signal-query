@@ -14,6 +14,7 @@ import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing'
 import { type Observable, of, Subject } from 'rxjs'
 
 import { mountHost } from '../../spec-helpers/host'
+import { noRetry } from '../../spec-helpers/mutation'
 import { injectMutation } from './inject-mutation'
 import { injectMutationState } from './inject-mutation-state'
 import { injectQuery } from './inject-query'
@@ -843,6 +844,7 @@ describe('injectMutationState', () => {
         client
           .getMutationCache()
           .build<string, Error, void, unknown>({
+            ...noRetry,
             mutationKey,
             mutationFn: () => new Subject<string>(),
           })

@@ -3,9 +3,9 @@ import { EnvironmentInjector, Injectable, NgZone, inject } from '@angular/core'
 import { Cache } from './cache'
 import { injectHostApp } from './host-app'
 import {
+  type DefaultedMutationOptions,
   type MutationFilters,
   type MutationKey,
-  type MutationOptions,
   type MutationSnapshot,
   Mutation,
 } from './mutation'
@@ -67,7 +67,7 @@ export class MutationCache extends Cache<
   readonly #reportError = injectHostApp().reportError
 
   build<TData, TError, TVariables, TContext>(
-    options: MutationOptions<TData, TError, TVariables, TContext>,
+    options: DefaultedMutationOptions<TData, TError, TVariables, TContext>,
   ): Mutation<TData, TError, TVariables, TContext> {
     const mutation = new Mutation({
       mutationId: ++this.#lastId,

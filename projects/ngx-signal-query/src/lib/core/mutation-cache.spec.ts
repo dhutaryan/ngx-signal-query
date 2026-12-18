@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing'
 import { type Observable, of, Subject } from 'rxjs'
 
+import { noRetry } from '../../spec-helpers/mutation'
 import type { MutationKey } from './mutation'
 import { MutationCache } from './mutation-cache'
 
@@ -15,9 +16,11 @@ describe('MutationCache', () => {
   describe('build', () => {
     it('creates a mutation, assigns a unique id and caches it', () => {
       const a = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => of(1),
       })
       const b = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => of(2),
       })
 
@@ -28,17 +31,25 @@ describe('MutationCache', () => {
 
   describe('findAll', () => {
     it('returns every mutation when no filter is given', () => {
-      cache.build<number, Error, void, unknown>({ mutationFn: () => of(1) })
-      cache.build<number, Error, void, unknown>({ mutationFn: () => of(2) })
+      cache.build<number, Error, void, unknown>({
+        ...noRetry,
+        mutationFn: () => of(1),
+      })
+      cache.build<number, Error, void, unknown>({
+        ...noRetry,
+        mutationFn: () => of(2),
+      })
 
       expect(cache.findAll().length).toBe(2)
     })
 
     it('filters by status', () => {
       const settled = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => of(1),
       })
       const pending = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => new Subject<number>(),
       })
 
@@ -63,6 +74,7 @@ describe('MutationCache', () => {
         mutationFn: () => Observable<number> = () => of(1),
       ) {
         return cache.build<number, Error, void, unknown>({
+          ...noRetry,
           mutationKey,
           mutationFn,
         })
@@ -138,6 +150,7 @@ describe('MutationCache', () => {
   describe('remove', () => {
     it('drops the mutation from the cache', () => {
       const mutation = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => of(1),
       })
 
@@ -151,10 +164,14 @@ describe('MutationCache', () => {
     it('forgets every mutation, and lets a run in flight go on', () => {
       const response = new Subject<number>()
       const mutation = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationFn: () => response,
       })
 
-      cache.build<number, Error, void, unknown>({ mutationFn: () => of(1) })
+      cache.build<number, Error, void, unknown>({
+        ...noRetry,
+        mutationFn: () => of(1),
+      })
       mutation.execute()
       cache.clear()
 

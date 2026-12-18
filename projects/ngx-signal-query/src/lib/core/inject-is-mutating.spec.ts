@@ -8,6 +8,7 @@ import {
 import { of, Subject } from 'rxjs'
 
 import { mountHost } from '../../spec-helpers/host'
+import { noRetry } from '../../spec-helpers/mutation'
 import { injectIsMutating } from './inject-is-mutating'
 import { injectMutation } from './inject-mutation'
 import type { MutationKey } from './mutation'
@@ -243,6 +244,7 @@ describe('injectIsMutating', () => {
         client
           .getMutationCache()
           .build<number, Error, void, unknown>({
+            ...noRetry,
             mutationKey,
             mutationFn: () => new Subject<number>(),
           })
@@ -261,6 +263,7 @@ describe('injectIsMutating', () => {
       const mutation = client
         .getMutationCache()
         .build<number, Error, void, unknown>({
+          ...noRetry,
           mutationFn: () => new Subject<number>(),
         })
 

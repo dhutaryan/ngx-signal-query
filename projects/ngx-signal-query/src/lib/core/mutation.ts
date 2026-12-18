@@ -25,7 +25,7 @@ import {
 import type { MutationCache, MutationCacheNotifyEvent } from './mutation-cache'
 import type { MutationCacheCallbacks } from './mutation-cache-callbacks'
 import type { MutationScopes, ScopeTurn } from './mutation-scopes'
-import { countFailure, defaultRetryDelay, retryer } from './retryer'
+import { countFailure, retryer } from './retryer'
 import type { MutationMeta, RetryDelayValue, RetryValue } from './types'
 import { deferred, isPromiseLike } from './utils'
 import { requestOutsideZone } from './zone'
@@ -231,6 +231,19 @@ export type MutationOptions<
 }
 
 /**
+ * {@link MutationOptions} as the client fills them in (see
+ * `QueryClient.defaultMutationOptions`): `retry` and `retryDelay` are always
+ * set by the mutation, the app's defaults or the built-in ones.
+ *
+ * @internal
+ */
+export type DefaultedMutationOptions<TData, TError, TVariables, TContext> =
+  MutationOptions<TData, TError, TVariables, TContext> & {
+    retry: RetryValue<TError>
+    retryDelay: RetryDelayValue<TError>
+  }
+
+/**
  * A run of a mutation, as a cache callback (see {@link withMutationCache}),
  * the `select` of {@link injectMutationState} and a cache event (see
  * {@link QueryClient.mutationEvents}) get it: its state when they're called,
@@ -422,7 +435,7 @@ export function getInitialState<
  */
 export type MutationConfig<TData, TError, TVariables, TContext> = {
   mutationId: number
-  options: MutationOptions<TData, TError, TVariables, TContext>
+  options: DefaultedMutationOptions<TData, TError, TVariables, TContext>
   /**
    * The cache it lives in, which it only reaches to remove itself from once
    * it's done and nobody observes it, and to tell the cache's subscribers of
@@ -472,7 +485,13 @@ export class Mutation<
   readonly state = this.#state.asReadonly()
 
   #observers = 0
-  readonly #options: MutationOptions<TData, TError, TVariables, TContext>
+  readonly #options: DefaultedMutationOptions<
+    TData,
+    TError,
+    TVariables,
+    TContext
+  >
+
   readonly #cache: Pick<MutationCache, 'remove' | 'emit'>
   readonly #scopes: Pick<MutationScopes, 'join'>
   readonly #pendingTasks: Pick<PendingTasks, 'add'>
@@ -676,11 +695,6 @@ export class Mutation<
 
   /** Sends the write, retrying as `retry` allows, and emits its data once. */
   #request(variables: TVariables): Observable<TData> {
-    // Mutations default to no retry (not idempotent — a retried POST could
-    // create a duplicate); opt in explicitly via options.retry.
-    const retry = this.#options.retry ?? 0
-    const retryDelay = this.#options.retryDelay ?? defaultRetryDelay
-
     // Each attempt calls mutationFn afresh (a Promise is one-shot, so a retry
     // needs a new one) outside Angular's zone, and its outcome comes back to
     // where mutate() was called from (see requestOutsideZone): with zone.js,
@@ -692,8 +706,8 @@ export class Mutation<
         requestOutsideZone(this.#zone, () =>
           this.#options.mutationFn(variables),
         ).pipe(take(1)),
-      retry,
-      retryDelay,
+      retry: this.#options.retry,
+      retryDelay: this.#options.retryDelay,
       onFail: (failureCount, failureReason) => {
         this.#state.update((state) => ({
           ...state,
