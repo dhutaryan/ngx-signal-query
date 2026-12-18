@@ -29,6 +29,7 @@ import {
   server,
   threePages,
 } from '../../spec-helpers/list-server'
+import { noRetry } from '../../spec-helpers/mutation'
 import {
   goOfflineAndBack,
   leaveAndComeBack,
@@ -4104,6 +4105,7 @@ describe('QueryClient', () => {
       ]) {
         cache
           .build<number, Error, void, unknown>({
+            ...noRetry,
             mutationKey,
             mutationFn: () => new Subject<number>(),
           })
@@ -4112,6 +4114,7 @@ describe('QueryClient', () => {
 
       // A run that's done counts no more, though a component still shows it.
       const saved = cache.build<number, Error, void, unknown>({
+        ...noRetry,
         mutationKey: ['todos'],
         mutationFn: () => of(1),
       })

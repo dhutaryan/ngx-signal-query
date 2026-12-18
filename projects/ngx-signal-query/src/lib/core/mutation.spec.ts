@@ -1,6 +1,7 @@
 import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing'
 import { of, Subject, throwError } from 'rxjs'
 
+import { noRetry } from '../../spec-helpers/mutation'
 import { settled } from '../../spec-helpers/promises'
 import { Mutation, type MutationOptions, type MutationState } from './mutation'
 import { MutationCache } from './mutation-cache'
@@ -9,9 +10,10 @@ import { deferred } from './utils'
 
 describe('Mutation', () => {
   function build(options: MutationOptions<string, Error, void, unknown>) {
-    return TestBed.runInInjectionContext(() => new MutationCache()).build(
-      options,
-    )
+    return TestBed.runInInjectionContext(() => new MutationCache()).build({
+      ...noRetry,
+      ...options,
+    })
   }
 
   // execute() returns a promise of the run, settled once its last hook is
@@ -77,7 +79,7 @@ describe('Mutation', () => {
       }
       const mutation: Mutation<string, Error, void, unknown> = new Mutation({
         mutationId: 1,
-        options,
+        options: { ...noRetry, ...options },
         cache,
         scopes: new MutationScopes(),
         pendingTasks: {

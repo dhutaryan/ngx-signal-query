@@ -4951,6 +4951,36 @@ describe('injectMutation', () => {
       expect(m.isError()).toBe(true)
     }))
 
+    it('treats retry and retryDelay set to undefined as not set', fakeAsync(() => {
+      let attempts = 0
+
+      provideDefaults({ mutations: { retry: 1, retryDelay: 50 } })
+
+      // A shared definition that passes an optional retry and retryDelay on,
+      // used here without them.
+      const saveTodo = (retry?: number, retryDelay?: number) =>
+        mutationOptions({
+          mutationFn: () => {
+            attempts++
+
+            return throwError(() => new Error('fail'))
+          },
+          retry,
+          retryDelay,
+        })
+      const m = setup(() => saveTodo())
+
+      m.mutate()
+      tick(49)
+
+      expect(attempts).toBe(1)
+
+      tick(1)
+
+      expect(attempts).toBe(2)
+      expect(m.isError()).toBe(true)
+    }))
+
     it('ignores the query defaults', fakeAsync(() => {
       let attempts = 0
 
@@ -4969,6 +4999,33 @@ describe('injectMutation', () => {
       tick(10_000)
 
       expect(attempts).toBe(1)
+    }))
+
+    it('ignores the query retryDelay when it retries', fakeAsync(() => {
+      let attempts = 0
+
+      provideDefaults({ queries: { retry: 3, retryDelay: 10 } })
+
+      const m = setup(() => ({
+        mutationFn: () => {
+          attempts++
+
+          return throwError(() => new Error('fail'))
+        },
+        retry: 1,
+      }))
+
+      m.mutate()
+      // The built-in retryDelay waits 1 s before the first retry, the query
+      // default only 10 ms.
+      tick(999)
+
+      expect(attempts).toBe(1)
+
+      tick(1)
+
+      expect(attempts).toBe(2)
+      expect(m.isError()).toBe(true)
     }))
 
     it('runs each default hook in an injection context', fakeAsync(() => {
