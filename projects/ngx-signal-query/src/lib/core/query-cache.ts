@@ -11,7 +11,12 @@ import { lazyPendingTasks } from './pending-tasks'
 import { injectQueryCacheCallbacks } from './query-cache-callbacks'
 import { hashKey, partialMatchKey } from './utils'
 import { Query } from './query'
-import type { QueryFilters, QueryKey, QuerySnapshot } from './types'
+import type {
+  DefaultError,
+  QueryFilters,
+  QueryKey,
+  QuerySnapshot,
+} from './types'
 
 /**
  * A change to the queries in the cache, as {@link QueryClient.queryEvents}
@@ -81,7 +86,7 @@ export class QueryCache extends Cache<
 
   // The hash is the key's, unless the caller brings the one the query had
   // elsewhere, as a query the server hands over does.
-  getOrCreate<TData, TError = Error, TQueryFnData = TData>(
+  getOrCreate<TData, TError = DefaultError, TQueryFnData = TData>(
     key: QueryKey,
     gcTime: number,
     queryHash = hashKey(key),
@@ -108,7 +113,7 @@ export class QueryCache extends Cache<
     return query as Query<TData, TError, TQueryFnData>
   }
 
-  get<TData, TError = Error, TQueryFnData = TData>(
+  get<TData, TError = DefaultError, TQueryFnData = TData>(
     key: QueryKey,
   ): Query<TData, TError, TQueryFnData> | undefined {
     return this.getEntry(hashKey(key)) as
@@ -120,7 +125,7 @@ export class QueryCache extends Cache<
    * Like get(), but reactive: a computed or an effect that calls it re-runs
    * when the key's query comes or goes (see findEntry()).
    */
-  find<TData, TError = Error, TQueryFnData = TData>(
+  find<TData, TError = DefaultError, TQueryFnData = TData>(
     key: QueryKey,
   ): Query<TData, TError, TQueryFnData> | undefined {
     return this.findEntry(hashKey(key)) as

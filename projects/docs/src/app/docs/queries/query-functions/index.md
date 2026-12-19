@@ -101,6 +101,27 @@ queryFn: async () => {
 
 Failures are retried before the query settles into `'error'` — see the retry options for how to tune that.
 
+## Typing errors
+
+`error()` is typed `Error`, and so is the error that `retry`, `onError` and the other functions get, unless the query or mutation names another type. If your requests go through `HttpClient`, they fail with `HttpErrorResponse`: declare it once, and every query and mutation that names no error type has it.
+
+```ts
+// src/register.d.ts
+import type { HttpErrorResponse } from '@angular/common/http'
+
+declare module 'ngx-signal-query' {
+  interface Register {
+    defaultError: HttpErrorResponse
+  }
+}
+```
+
+Then `todos.error()?.status` compiles, and the functions that get the error get it typed too, such as `retry: (count, error) => error.status >= 500`, in the [default options](/query-client/default-options) and the [global callbacks](/query-client/global-callbacks) as well. A type argument written out still wins, such as in `injectQuery<Todo[], ApiError>(…)`. To make every place check what an error is before it reads it, declare `defaultError: unknown`, with `export {}` in place of the import.
+
+Nothing checks the declared type at runtime. Whatever `queryFn` or `mutationFn` throws lands in `error()`, and the library's own errors are `Error`s, such as the one for a `queryFn` that gives `undefined`, or the `CancelledError` of a mutation that `clear()` cancels while it waits for its turn in its scope.
+
+Keep the declaration in a `.d.ts` file under `src`, as above: an Angular CLI project's specs compile those, but not a `.ts` file that nothing imports. Such a project turns `skipLibCheck` on, so TypeScript doesn't check `.d.ts` files: a misspelt import there leaves the errors untyped instead of failing to compile.
+
 ## Cancellation: `Observable` or `Promise`
 
 The library cancels an in-flight fetch by **unsubscribing** from it and aborting the `signal` it handed the query function. What that does depends on what `queryFn` returned:

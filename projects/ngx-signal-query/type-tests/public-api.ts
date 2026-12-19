@@ -26,6 +26,7 @@ export {
   withMutationCache,
   withQueryCache,
   type DataTag,
+  type DefaultError,
   type DefaultMutationOptions,
   type DefaultOptions,
   type DefaultQueryOptions,

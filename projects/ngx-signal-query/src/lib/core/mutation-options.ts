@@ -1,4 +1,5 @@
 import type { MutationKey, MutationOptions } from './mutation'
+import type { DefaultError } from './types'
 
 /**
  * Identity helper that defines a typed, reusable set of {@link MutationOptions}.
@@ -38,7 +39,7 @@ import type { MutationKey, MutationOptions } from './mutation'
  */
 export function mutationOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 >(
@@ -81,7 +82,7 @@ export function mutationOptions<
  */
 export function mutationOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 >(

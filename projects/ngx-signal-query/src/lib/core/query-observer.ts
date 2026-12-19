@@ -23,6 +23,7 @@ import {
   type QuerySubscriber,
 } from './query'
 import type {
+  DefaultError,
   DefaultedQueryOptions,
   PlaceholderDataFunction,
   QueryBooleanOption,
@@ -97,7 +98,7 @@ export type FetchArgsBuilder<TOptions, TData, TError, TQueryFnData> = (
  */
 export interface QueryObserver<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryFnData = TData,
   TOptions = ObserverOptions<TData, TError, TQueryFnData>,
 > {
@@ -155,7 +156,7 @@ export interface QueryObserver<
  */
 export function createQueryObserver<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryFnData = TData,
   TOptions extends ObserverOptions<TData, TError, TQueryFnData> =
     ObserverOptions<TData, TError, TQueryFnData>,

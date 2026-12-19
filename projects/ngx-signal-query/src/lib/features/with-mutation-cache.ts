@@ -1,5 +1,6 @@
 import { MUTATION_CACHE_CONFIG } from '../core/injection-tokens'
 import type { MutationSnapshot } from '../core/mutation'
+import type { DefaultError } from '../core/types'
 import {
   type QueryClientFeature,
   QueryClientFeatureKind,
@@ -12,7 +13,7 @@ import {
  * (see {@link withDefaultOptions}), and gets the run as a
  * {@link MutationSnapshot}. One callback serves every mutation, whatever its
  * types, so the data, the variables and the context are typed `unknown`, and
- * the error `Error`, the error type of a mutation that names none.
+ * the error {@link DefaultError}, the error type of a mutation that names none.
  */
 export type MutationCacheConfig = {
   /**
@@ -37,7 +38,7 @@ export type MutationCacheConfig = {
    * variables and the context.
    */
   onError?: (
-    error: Error,
+    error: DefaultError,
     variables: unknown,
     context: unknown,
     mutation: MutationSnapshot,
@@ -48,7 +49,7 @@ export type MutationCacheConfig = {
    */
   onSettled?: (
     data: unknown,
-    error: Error | null,
+    error: DefaultError | null,
     variables: unknown,
     context: unknown,
     mutation: MutationSnapshot,

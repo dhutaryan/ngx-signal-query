@@ -1,5 +1,5 @@
 import { QUERY_CACHE_CONFIG } from '../core/injection-tokens'
-import type { QuerySnapshot } from '../core/types'
+import type { DefaultError, QuerySnapshot } from '../core/types'
 import {
   type QueryClientFeature,
   QueryClientFeatureKind,
@@ -10,7 +10,7 @@ import {
  * Callbacks for every query in the cache, set with {@link withQueryCache}.
  * Each gets the query as a {@link QuerySnapshot}. One callback serves every
  * query, whatever its types, so the data is typed `unknown`, and the error
- * `Error`, the error type of a query that names none.
+ * {@link DefaultError}, the error type of a query that names none.
  */
 export type QueryCacheConfig = {
   /** Runs when a fetch of a query lands, with its data. */
@@ -19,14 +19,14 @@ export type QueryCacheConfig = {
    * Runs when a fetch of a query fails for good, after its retries, with the
    * error. The query keeps the data it had, if any.
    */
-  onError?: (error: Error, query: QuerySnapshot) => unknown
+  onError?: (error: DefaultError, query: QuerySnapshot) => unknown
   /**
    * Runs after `onSuccess` or `onError`: with the data and `null`, or with
    * the data the query keeps and the error.
    */
   onSettled?: (
     data: unknown,
-    error: Error | null,
+    error: DefaultError | null,
     query: QuerySnapshot,
   ) => unknown
 }

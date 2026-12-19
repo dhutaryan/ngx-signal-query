@@ -2,7 +2,7 @@ import { inject } from '@angular/core'
 
 import { injectHostApp } from './host-app'
 import { QUERY_CACHE_CONFIG } from './injection-tokens'
-import type { QuerySnapshot } from './types'
+import type { DefaultError, QuerySnapshot } from './types'
 import { isPromiseLike } from './utils'
 
 /**
@@ -21,7 +21,7 @@ export type QueryCacheCallbacks = {
    * with the data the query keeps. The error is typed the way the app's
    * callbacks take it (see QueryCacheConfig), whatever the query's error type.
    */
-  error: (query: QuerySnapshot, error: Error) => void
+  error: (query: QuerySnapshot, error: DefaultError) => void
 }
 
 /**

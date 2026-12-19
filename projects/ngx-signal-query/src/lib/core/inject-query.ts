@@ -8,6 +8,7 @@ import {
 import { fetchArgsOf } from './query'
 import { createQueryObserver } from './query-observer'
 import type {
+  DefaultError,
   DefinedInitialDataOptions,
   DefinedQueryResult,
   QueryKey,
@@ -66,7 +67,7 @@ import type {
  */
 export function injectQuery<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   optionsFn: () => DefinedInitialDataOptions<TData, TError, TQueryKey>,
@@ -127,7 +128,7 @@ export function injectQuery<
  */
 export function injectQuery<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   optionsFn: () => QueryOptions<TData, TError, TQueryKey>,
@@ -137,7 +138,7 @@ export function injectQuery<
 // One implementation for both signatures: they differ only in their types.
 export function injectQuery<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   optionsFn: () => QueryOptions<TData, TError, TQueryKey>,

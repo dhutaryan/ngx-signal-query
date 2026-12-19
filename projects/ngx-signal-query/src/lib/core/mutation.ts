@@ -26,7 +26,12 @@ import type { MutationCache, MutationCacheNotifyEvent } from './mutation-cache'
 import type { MutationCacheCallbacks } from './mutation-cache-callbacks'
 import type { MutationScopes, ScopeTurn } from './mutation-scopes'
 import { countFailure, retryer } from './retryer'
-import type { MutationMeta, RetryDelayValue, RetryValue } from './types'
+import type {
+  DefaultError,
+  MutationMeta,
+  RetryDelayValue,
+  RetryValue,
+} from './types'
 import { deferred, isPromiseLike } from './utils'
 import { requestOutsideZone } from './zone'
 
@@ -133,7 +138,7 @@ type Outcome<TData, TError> =
  */
 export type MutationOptions<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 > = {
@@ -290,7 +295,7 @@ export type MutationSnapshot<
  */
 export type MutateOptions<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 > = {
@@ -336,7 +341,7 @@ type MutateArgs<TData, TError, TVariables, TContext> =
 /** Reactive result returned by {@link injectMutation}; state fields are signals. */
 export type MutationResult<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 > = {
@@ -468,7 +473,7 @@ type MutationChange = Extract<
 /** @internal */
 export class Mutation<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 > {
@@ -738,9 +743,10 @@ export class Mutation<
     // until they're done, since the outcome is written after them.
     const mutation = this.snapshot()
 
-    // The app's callbacks take the error typed Error (see MutationCacheConfig):
-    // the cast trusts them to take this run's error, whatever its type.
-    const forCallbacks = outcome as Outcome<TData, Error>
+    // The app's callbacks take the error typed DefaultError (see
+    // MutationCacheConfig): the cast trusts them to take this run's error,
+    // whatever its type.
+    const forCallbacks = outcome as Outcome<TData, DefaultError>
 
     return concat(
       runHook(this.#reportError, () =>

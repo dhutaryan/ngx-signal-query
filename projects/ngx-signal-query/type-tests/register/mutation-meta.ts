@@ -1,6 +1,7 @@
 // Type tests for an app that declares its mutations' meta type on Register:
-// compiled by `pnpm test:types` along with query-meta.ts, whose declaration
-// merges with this one (see tsconfig.type-tests.register.json). Never run.
+// compiled by `pnpm test:types` along with the other files in this folder,
+// whose declarations merge with this one (see
+// tsconfig.type-tests.register.json). Never run.
 import type { HttpClient } from '@angular/common/http'
 import { expectTypeOf } from 'expect-type'
 import {

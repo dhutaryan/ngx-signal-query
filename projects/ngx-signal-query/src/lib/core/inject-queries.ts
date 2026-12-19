@@ -13,11 +13,11 @@ import {
 
 import { fetchArgsOf } from './query'
 import { type QueryObserver, createQueryObserver } from './query-observer'
-import type { QueryOptions, QueryResult } from './types'
+import type { DefaultError, QueryOptions, QueryResult } from './types'
 import { hashKey } from './utils'
 
 /** Options for {@link injectQueries}. */
-export interface InjectQueriesOptions<TData, TError = Error> {
+export interface InjectQueriesOptions<TData, TError = DefaultError> {
   /**
    * One {@link QueryOptions} per query to run. The array may change between
    * evaluations: queries are matched to the previous set by `queryKey`, so a
@@ -77,7 +77,7 @@ interface Entry<TData, TError> {
  * )
  * ```
  */
-export function injectQueries<TData, TError = Error>(
+export function injectQueries<TData, TError = DefaultError>(
   optionsFn: () => InjectQueriesOptions<TData, TError>,
   options?: { injector?: Injector },
 ): Signal<Array<QueryResult<TData, TError>>> {
