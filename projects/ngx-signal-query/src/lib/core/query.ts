@@ -23,6 +23,7 @@ import { countFailure, defaultRetryDelay, retryer } from './retryer'
 import { type Deferred, deferred, isValidTimeout, replaceData } from './utils'
 import { requestOutsideZone } from './zone'
 import type {
+  DefaultError,
   DefaultedQueryOptions,
   FetchDirection,
   QueryFunction,
@@ -49,7 +50,11 @@ import type {
  *
  * @internal
  */
-export interface QuerySubscriber<TData, TError = Error, TQueryFnData = TData> {
+export interface QuerySubscriber<
+  TData,
+  TError = DefaultError,
+  TQueryFnData = TData,
+> {
   /**
    * How this observer would fetch the query right now, and when it wants it
    * refetched, read from its live options; `null` while it doesn't want the
@@ -166,7 +171,7 @@ export type FetchAttempt<TQueryFnData, TData> = (attempt: {
  * aliases until 2.0; fetchMeta stands for fetchDirection; and isInvalidated
  * counts a failed fetch too.
  */
-interface InternalQueryState<TData, TError = Error> {
+interface InternalQueryState<TData, TError = DefaultError> {
   data: TData | undefined
   status: QueryStatus
   error: TError | null
@@ -281,7 +286,11 @@ export type FetchBehavior<TQueryFnData, TData> = (start: {
  *
  * @internal
  */
-export type FetchArgs<TData, TError = Error, TQueryFnData = TData> = Pick<
+export type FetchArgs<
+  TData,
+  TError = DefaultError,
+  TQueryFnData = TData,
+> = Pick<
   QueryOptions<TQueryFnData, TError>,
   'queryFn' | 'retry' | 'retryDelay' | 'meta'
 > & {
@@ -468,7 +477,7 @@ interface InFlightFetch<TData, TError, TQueryFnData> {
  *
  * @internal
  */
-export class Query<TData, TError = Error, TQueryFnData = TData> {
+export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
   readonly key: QueryKey
   readonly queryHash: string
   /**

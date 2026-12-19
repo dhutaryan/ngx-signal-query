@@ -218,7 +218,7 @@ export type FetchMeta = {
  * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names;
  * four older names stay, deprecated, until 2.0.
  */
-export interface QueryState<TData = unknown, TError = Error> {
+export interface QueryState<TData = unknown, TError = DefaultError> {
   /** Last successfully resolved data, or `undefined` before the first success. */
   data: TData | undefined
   /**
@@ -407,7 +407,7 @@ type InferLast<T> = T extends unknown ? T : never
  */
 export type StaleTimeValue<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -439,7 +439,7 @@ export type StaleTimeValue<
  */
 export type RefetchIntervalValue<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | number
@@ -467,7 +467,7 @@ export type RefetchIntervalValue<
  */
 export type RefetchOnValue<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -499,7 +499,7 @@ export type RetryOnMountValue<TData, TError> = QueryBooleanOption<TData, TError>
  */
 export type QueryBooleanOption<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > =
   | boolean
@@ -559,17 +559,20 @@ export type StructuralSharingValue<TData> =
 
 /**
  * Types that an app declares once for the whole library, by declaration
- * merging. `queryMeta` is the type of every query's `meta` (see
- * {@link QueryMeta}), and `mutationMeta` that of every mutation's (see
- * {@link MutationMeta}). The file that declares them needs an import or an
- * export, such as the import below: without one, its declaration replaces
- * the library's types rather than adding to them.
+ * merging. `defaultError` is the error type of every query and mutation that
+ * names none (see {@link DefaultError}), `queryMeta` the type of every
+ * query's `meta` (see {@link QueryMeta}), and `mutationMeta` that of every
+ * mutation's (see {@link MutationMeta}). The file that declares them needs an
+ * import or an export, such as the imports below: without one, its
+ * declaration replaces the library's types rather than adding to them.
  *
  * ```ts
+ * import type { HttpErrorResponse } from '@angular/common/http'
  * import type { QueryKey } from 'ngx-signal-query'
  *
  * declare module 'ngx-signal-query' {
  *   interface Register {
+ *     defaultError: HttpErrorResponse
  *     queryMeta: { errorMessage?: string; silent?: boolean }
  *     mutationMeta: { invalidates?: QueryKey }
  *   }
@@ -580,6 +583,18 @@ export type StructuralSharingValue<TData> =
 // which a type alias doesn't allow. Empty: an app adds the fields it needs.
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Register {}
+
+/**
+ * The error type of a query or a mutation that names none: the
+ * `defaultError` that the app declares on {@link Register}, or `Error`.
+ * Nothing checks it at runtime: an error that the library makes itself, such
+ * as a {@link CancelledError}, is an `Error` whatever the app declares.
+ */
+export type DefaultError = Register extends {
+  defaultError: infer TError
+}
+  ? TError
+  : Error
 
 /**
  * The type of a query's `meta`: the `queryMeta` that the app declares on
@@ -604,7 +619,7 @@ export type MutationMeta = Register extends {
 /** Configuration for a query, passed to {@link injectQuery} / {@link queryOptions}. */
 export type QueryOptions<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > = {
   /** Unique cache key for this query. See {@link QueryKey}. */
@@ -779,9 +794,9 @@ export type QueryOptions<
  * {@link DefinedQueryResult} for it, and a {@link queryOptions} definition
  * keeps this type. Write it as the return type of a method that returns such
  * a definition, with a key type that carries the data type, such as
- * `DefinedInitialDataOptions<Todo[], Error, DataTag<QueryKey, Todo[]>>`: with
- * `QueryOptions` there, the seed drops out of the type, and `data()` may be
- * `undefined` again; with no {@link DataTag}, the key carries no data type.
+ * `DefinedInitialDataOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>`:
+ * with `QueryOptions` there, the seed drops out of the type, and `data()` may
+ * be `undefined` again; with no {@link DataTag}, the key carries no data type.
  *
  * @typeParam TData - Type of the data resolved by `queryFn`.
  * @typeParam TError - Type of the error thrown by `queryFn`.
@@ -790,7 +805,7 @@ export type QueryOptions<
  */
 export type DefinedInitialDataOptions<
   TData = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > = QueryOptions<TData, TError, TQueryKey> & {
   // A seed that may be undefined, a value or what a function returns, doesn't
@@ -809,7 +824,7 @@ export type DefinedInitialDataOptions<
  */
 export type DefaultedQueryOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryFnData = TData,
 > = Omit<QueryOptions<TData, TError>, 'queryFn'> & {
   queryFn: QueryFunction<TQueryFnData>
@@ -826,7 +841,7 @@ export type DefaultedQueryOptions<
 }
 
 /** Reactive result returned by {@link injectQuery}; every field is a signal. */
-export type QueryResult<TData = unknown, TError = Error> = {
+export type QueryResult<TData = unknown, TError = DefaultError> = {
   /**
    * Last resolved data, or `undefined` before the first success. It keeps its
    * reference while refetches bring the same data (see `structuralSharing`).
@@ -976,7 +991,7 @@ export type QueryResult<TData = unknown, TError = Error> = {
  */
 // Omit, not an intersection with QueryResult: data would then be both
 // signals, and calling it gives the first one's type, TData | undefined.
-export type DefinedQueryResult<TData = unknown, TError = Error> = Omit<
+export type DefinedQueryResult<TData = unknown, TError = DefaultError> = Omit<
   QueryResult<TData, TError>,
   'data'
 > & {
@@ -996,7 +1011,7 @@ export type DefinedQueryResult<TData = unknown, TError = Error> = Omit<
  */
 export type InfiniteQueryOptions<
   TPage = unknown,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 > = Omit<
@@ -1031,7 +1046,7 @@ export type InfiniteQueryOptions<
  */
 export type DefinedInitialDataInfiniteOptions<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 > = InfiniteQueryOptions<TPage, TError, TQueryKey, TPageParam> & {
@@ -1047,7 +1062,7 @@ export type DefinedInitialDataInfiniteOptions<
  */
 export type InfiniteQueryResult<
   TPage = unknown,
-  TError = Error,
+  TError = DefaultError,
   TPageParam = unknown,
 > = QueryResult<InfiniteData<TPage, TPageParam>, TError> & {
   /**
@@ -1114,7 +1129,7 @@ export type InfiniteQueryResult<
 // TData | undefined.
 export type DefinedInfiniteQueryResult<
   TPage = unknown,
-  TError = Error,
+  TError = DefaultError,
   TPageParam = unknown,
 > = Omit<InfiniteQueryResult<TPage, TError, TPageParam>, 'data'> & {
   /**
@@ -1130,8 +1145,9 @@ export interface DefaultQueryOptions {
   // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption add for
   // narrower keys, which a default never has: a default serves every query, so
   // a function written for one query's data or error type mustn't fit. A
-  // default's function gets the error typed Error, the error type of a query
-  // that names none, so one typed with those types and no type arguments fits.
+  // default's function gets the error typed DefaultError, the error type of
+  // a query that names none, so one typed with those types and no type
+  // arguments fits.
   /**
    * How long fetched data is considered fresh, in ms, or `'static'`. Defaults
    * to `0`.
@@ -1139,7 +1155,7 @@ export interface DefaultQueryOptions {
   staleTime?:
     | number
     | 'static'
-    | ((query: QuerySnapshot<unknown, Error>) => number | 'static')
+    | ((query: QuerySnapshot<unknown, DefaultError>) => number | 'static')
   /**
    * How long a query stays in the cache once nothing uses it, in ms. Defaults
    * to 5 minutes. It applies to queries that `query()`, `infiniteQuery()` and
@@ -1150,21 +1166,21 @@ export interface DefaultQueryOptions {
    * Retry policy on failure: a boolean, a count, or a predicate. Defaults to
    * `3`, or to `0` on the server; a value set here applies there too.
    */
-  retry?: RetryValue<Error>
+  retry?: RetryValue<DefaultError>
   /** Delay between retries, in ms or a function of the attempt. */
-  retryDelay?: RetryDelayValue<Error>
+  retryDelay?: RetryDelayValue<DefaultError>
   /** Whether new data keeps the parts of the cached data that didn't change. Defaults to `true`. */
   structuralSharing?: StructuralSharingValue<unknown>
   /** Whether queries refetch when the user comes back to the page. Defaults to `true`. */
   refetchOnWindowFocus?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, DefaultError>) => boolean | 'always')
   /** Whether queries refetch when the network comes back. Defaults to `true`. */
   refetchOnReconnect?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, DefaultError>) => boolean | 'always')
   /**
    * Whether queries refetch the data they hold when a component starts
    * showing them. Defaults to `true`.
@@ -1172,12 +1188,14 @@ export interface DefaultQueryOptions {
   refetchOnMount?:
     | boolean
     | 'always'
-    | ((query: QuerySnapshot<unknown, Error>) => boolean | 'always')
+    | ((query: QuerySnapshot<unknown, DefaultError>) => boolean | 'always')
   /**
    * Whether queries that failed with no data are fetched again when a
    * component starts showing them. Defaults to `true`.
    */
-  retryOnMount?: boolean | ((query: QuerySnapshot<unknown, Error>) => boolean)
+  retryOnMount?:
+    | boolean
+    | ((query: QuerySnapshot<unknown, DefaultError>) => boolean)
   /** Whether queries keep polling while the page is hidden. Defaults to `false`. */
   refetchIntervalInBackground?: boolean
 }
@@ -1194,9 +1212,9 @@ export interface DefaultQueryOptions {
  */
 export interface DefaultMutationOptions {
   /** Retry policy on failure. Defaults to `0`: writes aren't retried. */
-  retry?: RetryValue<Error>
+  retry?: RetryValue<DefaultError>
   /** Delay between retries, in ms or a function of the attempt. */
-  retryDelay?: RetryDelayValue<Error>
+  retryDelay?: RetryDelayValue<DefaultError>
   /** Runs after a successful write, for a mutation without its own `onSuccess`. */
   onSuccess?: (
     data: unknown,
@@ -1209,14 +1227,14 @@ export interface DefaultMutationOptions {
    * without its own `onError`.
    */
   onError?: (
-    error: Error,
+    error: DefaultError,
     variables: unknown,
     context: unknown,
   ) => Promise<unknown> | unknown
   /** Runs after success or error, for a mutation without its own `onSettled`. */
   onSettled?: (
     data: unknown,
-    error: Error | null,
+    error: DefaultError | null,
     variables: unknown,
     context: unknown,
   ) => Promise<unknown> | unknown

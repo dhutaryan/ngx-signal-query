@@ -1,0 +1,6 @@
+/* Type tests of an app that declares its default error type as unknown on Register: like type-tests/register/, it compiles apart from the other type tests, and apart from type-tests/register/ too, whose declaration of the same field it would clash with. */
+{
+  "extends": "./tsconfig.type-tests.json",
+  "include": ["type-tests/register-unknown/**/*.ts"],
+  "exclude": []
+}

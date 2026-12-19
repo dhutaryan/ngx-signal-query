@@ -12,6 +12,7 @@ export { provideQueryClient } from './lib/core/provider'
 export { injectQueryClient } from './lib/core/inject-query-client'
 export type {
   DataTag,
+  DefaultError,
   DefaultMutationOptions,
   DefaultOptions,
   DefaultQueryOptions,

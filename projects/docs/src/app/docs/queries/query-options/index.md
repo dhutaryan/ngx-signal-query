@@ -150,7 +150,7 @@ Two cases need a type from you:
 const keys: QueryKey[] = [queries.list().queryKey, queries.detail(5).queryKey]
 ```
 
-If you write a method's return type out, keep the key's type in it: with `QueryOptions<Todo[], Error, DataTag<QueryKey, Todo[]>>` the key still carries `Todo[]`, while with `QueryOptions<Todo[]>` it doesn't, and `getQueryData` gives `unknown` again. For a definition whose `initialData` always seeds the query, write `DefinedInitialDataOptions<Todo[], Error, DataTag<QueryKey, Todo[]>>`: with `QueryOptions` the seed drops out of the type, and `data()` may be `undefined` again.
+If you write a method's return type out, keep the key's type in it: with `QueryOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>` the key still carries `Todo[]`, while with `QueryOptions<Todo[]>` it doesn't, and `getQueryData` gives `unknown` again. For a definition whose `initialData` always seeds the query, write `DefinedInitialDataOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>`: with `QueryOptions` the seed drops out of the type, and `data()` may be `undefined` again.
 
 ## Testing
 

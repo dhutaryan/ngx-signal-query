@@ -7,6 +7,7 @@ import {
 
 import { createInfiniteQueryObserver } from './infinite-query-observer'
 import type {
+  DefaultError,
   DefinedInfiniteQueryResult,
   DefinedInitialDataInfiniteOptions,
   InfiniteQueryOptions,
@@ -84,7 +85,7 @@ import type {
  */
 export function injectInfiniteQuery<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
@@ -171,7 +172,7 @@ export function injectInfiniteQuery<
  */
 export function injectInfiniteQuery<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
@@ -182,7 +183,7 @@ export function injectInfiniteQuery<
 // One implementation for both signatures: they differ only in their types.
 export function injectInfiniteQuery<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(

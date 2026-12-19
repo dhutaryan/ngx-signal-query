@@ -23,6 +23,7 @@ import { defaultRetryDelay } from './retryer'
 import { functionalUpdate, whenAllSettled } from './utils'
 import type {
   DataTag,
+  DefaultError,
   DefaultedQueryOptions,
   InfiniteData,
   InfiniteQueryOptions,
@@ -189,7 +190,11 @@ export class QueryClient {
    *   this method goes in 2.0.
    * @internal
    */
-  defaultQueryOptions<TQueryFnData, TError = Error, TData = TQueryFnData>(
+  defaultQueryOptions<
+    TQueryFnData,
+    TError = DefaultError,
+    TData = TQueryFnData,
+  >(
     options: Omit<QueryOptions<TData, TError>, 'queryFn'> & {
       queryFn: QueryFunction<TQueryFnData>
     },
@@ -237,9 +242,9 @@ export class QueryClient {
   defaultMutationOptions<TData, TError, TVariables, TContext>(
     options: MutationOptions<TData, TError, TVariables, TContext>,
   ): DefaultedMutationOptions<TData, TError, TVariables, TContext> {
-    // The defaults' functions are typed for a mutation whose error is an Error
-    // (see DefaultMutationOptions): the cast trusts them to take this
-    // mutation's error, whatever its type.
+    // The defaults' functions are typed for a mutation whose error type is
+    // DefaultError (see DefaultMutationOptions): the cast trusts them to take
+    // this mutation's error, whatever its type.
     const defaults = this.#config.defaultOptions?.mutations as
       | Partial<MutationOptions<TData, TError, TVariables, TContext>>
       | undefined
@@ -317,7 +322,7 @@ export class QueryClient {
    * }
    * ```
    */
-  query<TData, TError = Error, TQueryKey extends QueryKey = QueryKey>(
+  query<TData, TError = DefaultError, TQueryKey extends QueryKey = QueryKey>(
     options: QueryOptions<TData, TError, TQueryKey>,
   ): Promise<TData> {
     return this.#fetch(options)
@@ -370,7 +375,7 @@ export class QueryClient {
    */
   infiniteQuery<
     TPage,
-    TError = Error,
+    TError = DefaultError,
     TQueryKey extends QueryKey = QueryKey,
     TPageParam = unknown,
   >(
@@ -433,7 +438,7 @@ export class QueryClient {
     key: TQueryKey,
     queryFn: QueryFunction<TData, TQueryKey>,
     options: {
-      staleTime?: StaleTimeValue<TData, Error, TQueryKey>
+      staleTime?: StaleTimeValue<TData, DefaultError, TQueryKey>
       gcTime?: number
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       retry?: RetryValue<any>
@@ -512,13 +517,13 @@ export class QueryClient {
    *
    * The data has the type the key carries, as for
    * {@link QueryClient.getQueryData}. A key carries no error type: the error
-   * type is `Error` unless the generics give another along with the data
-   * type, such as `<Todo, ApiError>`.
+   * type is {@link DefaultError} unless the generics give another along with
+   * the data type, such as `<Todo, ApiError>`.
    *
    * @typeParam TData - Type of the cached data: what the key carries, or the
    *   generic.
-   * @typeParam TError - Type of the error the query fails with: `Error`, or
-   *   the generic.
+   * @typeParam TError - Type of the error the query fails with:
+   *   {@link DefaultError}, or the generic.
    * @param key - The query key to read.
    * @returns The query's state, or `undefined`.
    *
@@ -537,7 +542,7 @@ export class QueryClient {
    * }))
    * ```
    */
-  getQueryState<TData, TError = Error>(
+  getQueryState<TData, TError = DefaultError>(
     key: DataTag<QueryKey, TData>,
   ): Readonly<QueryState<TData, TError>> | undefined {
     return untracked(() => this.#cache.get<TData, TError>(key)?.state())
@@ -921,7 +926,7 @@ export class QueryClient {
    *
    * @internal
    */
-  #fetch<TData, TError = Error, TQueryFnData = TData>(
+  #fetch<TData, TError = DefaultError, TQueryFnData = TData>(
     options: Omit<QueryOptions<TData, TError>, 'queryFn'> & {
       queryFn: QueryFunction<TQueryFnData>
     },
@@ -1032,9 +1037,9 @@ export class QueryClient {
   #queryDefaults<TData, TError>():
     | Partial<QueryOptions<TData, TError>>
     | undefined {
-    // The defaults' functions are typed for a query whose error is an Error
-    // (see DefaultQueryOptions): the cast trusts them to take the error of the
-    // query they're filled in for, whatever its type.
+    // The defaults' functions are typed for a query whose error type is
+    // DefaultError (see DefaultQueryOptions): the cast trusts them to take the
+    // error of the query they're filled in for, whatever its type.
     return this.#config.defaultOptions?.queries as
       | Partial<QueryOptions<TData, TError>>
       | undefined

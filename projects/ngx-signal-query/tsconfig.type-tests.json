@@ -9,6 +9,6 @@
     "types": []
   },
   "include": ["type-tests/**/*.ts"],
-  /* type-tests/register/ compiles on its own: see tsconfig.type-tests.register.json. */
-  "exclude": ["type-tests/register/**"]
+  /* type-tests/register/ and type-tests/register-unknown/ compile on their own: see tsconfig.type-tests.register.json and tsconfig.type-tests.register-unknown.json. */
+  "exclude": ["type-tests/register/**", "type-tests/register-unknown/**"]
 }

@@ -1,5 +1,6 @@
 import type {
   DataTag,
+  DefaultError,
   DefinedInitialDataOptions,
   QueryKey,
   QueryOptions,
@@ -45,7 +46,7 @@ import type {
  */
 export function queryOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   options: DefinedInitialDataOptions<TData, TError, TQueryKey>,
@@ -93,7 +94,7 @@ export function queryOptions<
  */
 export function queryOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   options: QueryOptions<TData, TError, TQueryKey>,
@@ -102,7 +103,7 @@ export function queryOptions<
 // One implementation for both signatures: they differ only in their types.
 export function queryOptions<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
   options: QueryOptions<TData, TError, TQueryKey>,

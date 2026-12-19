@@ -18,6 +18,7 @@ import {
   type MutationResult,
   getInitialState,
 } from './mutation'
+import type { DefaultError } from './types'
 import { hashKey } from './utils'
 
 /**
@@ -87,7 +88,7 @@ import { hashKey } from './utils'
  */
 export function injectMutation<
   TData,
-  TError = Error,
+  TError = DefaultError,
   TVariables = void,
   TContext = unknown,
 >(

@@ -1,5 +1,6 @@
 import type {
   DataTag,
+  DefaultError,
   DefinedInitialDataInfiniteOptions,
   InfiniteData,
   InfiniteQueryOptions,
@@ -52,7 +53,7 @@ import type {
  */
 export function infiniteQueryOptions<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
@@ -118,7 +119,7 @@ export function infiniteQueryOptions<
  */
 export function infiniteQueryOptions<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
@@ -133,7 +134,7 @@ export function infiniteQueryOptions<
 // One implementation for both signatures: they differ only in their types.
 export function infiniteQueryOptions<
   TPage,
-  TError = Error,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
