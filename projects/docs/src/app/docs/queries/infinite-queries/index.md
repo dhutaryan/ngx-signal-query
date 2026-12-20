@@ -60,7 +60,7 @@ The first page loads as any query's data does. The pages after it come from `fet
 
 - `hasNextPage()` is `true` while `getNextPageParam` gives a param for the page after the last one. It's read from the pages the query holds, so it's `false` while [placeholder data](/queries/placeholder-data) shows.
 - `isFetchingNextPage()` is `true` while the next page loads, and `isRefetching()` while the whole list is fetched again with pages on screen: each leaves the other out. `isFetching()` is `true` for both.
-- `fetchNextPage()` resolves with `data` and `error` as the signals hold them once it's done, as `refetch()` does. It never rejects: a failure shows in `error()`.
+- `fetchNextPage()` resolves with `data` and `error` as the signals hold them once it's done, as `refetch()` does. By default it never rejects: a failure shows in `error()`. With `throwOnError: true` it rejects like `refetch()`, also with the error of a refetch of the list that it waits for.
 
 Everything else is a query's: `status()`, `isPending()`, `error()`, `refetch()`, and options such as `staleTime`, `enabled` and `retry`.
 
@@ -311,7 +311,7 @@ Don't prefetch a list with `fetchQuery()`: it fetches a plain query, so called w
 
 ## A note if you're coming from TanStack Query
 
-- **`fetchNextPage()` waits for a fetch in flight.** It takes no options, and acts as TanStack's does with `cancelRefetch: false`. TanStack's default cancels the fetch in flight instead: during a refetch, it adds the next page to the pages read before the change, so pages from before and after it show side by side, and the refetch is lost.
+- **`fetchNextPage()` waits for a fetch in flight.** It takes no `cancelRefetch`, and acts as TanStack's does with `cancelRefetch: false`. TanStack's default cancels the fetch in flight instead: during a refetch, it adds the next page to the pages read before the change, so pages from before and after it show side by side, and the refetch is lost.
 - **At the end of the list nothing is fetched.** TanStack runs a fetch that brings nothing new, yet moves `dataUpdatedAt` and clears the stale mark.
 - **The first page that `fetchNextPage()` loads, while the list holds none, is a first load.** `isFetchingNextPage()` and `isFetchNextPageError()` stay `false` for it, and the state's `fetchMeta` is `null`; TanStack counts it as a next page.
 - **A page added to stale pages keeps the stale mark.** In TanStack it clears it.

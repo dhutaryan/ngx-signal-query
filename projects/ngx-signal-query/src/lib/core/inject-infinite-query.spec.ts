@@ -807,6 +807,39 @@ describe('injectInfiniteQuery', () => {
       })
     }))
 
+    it('rejects with the error of its fetch, with throwOnError', fakeAsync(() => {
+      const api = server()
+      const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+      api.failOnce.add(2)
+
+      const fetched = settled(result.fetchNextPage({ throwOnError: true }))
+
+      flushMicrotasks()
+
+      expect(fetched.error).toEqual(new Error('page 2 failed'))
+      expect(result.isFetchNextPageError()).toBeTrue()
+    }))
+
+    it('rejects with the error of a refetch in flight that it waits for, with throwOnError', fakeAsync(() => {
+      const api = server()
+      const { result } = mount(() => listOptions(api, { retry: 0 }))
+
+      api.hold.add(0)
+      result.refetch()
+
+      const fetched = settled(result.fetchNextPage({ throwOnError: true }))
+
+      api.waiting.get(0)?.error(new Error('page 0 failed'))
+      flushMicrotasks()
+
+      expect(fetched.error).toEqual(new Error('page 0 failed'))
+      expect(api.sent).toEqual([0, 0])
+      // The signals tell the refetch's failure from a page's.
+      expect(result.isRefetchError()).toBeTrue()
+      expect(result.isFetchNextPageError()).toBeFalse()
+    }))
+
     // As isError() does, it shows the failure until a fetch lands.
     it('shows that it failed while it is asked for again, until it lands', () => {
       const api = server()
@@ -1093,6 +1126,22 @@ describe('injectInfiniteQuery', () => {
       expect(result.isFetchNextPageError()).toBeFalse()
       expect(result.data()?.pageParams).toEqual([4])
     })
+
+    it('rejects with the error of its fetch, with throwOnError', fakeAsync(() => {
+      const api = server()
+      const { result } = mount(() =>
+        listOptions(api, { ...fromItem4, retry: 0 }),
+      )
+
+      api.failOnce.add(2)
+
+      const fetched = settled(result.fetchPreviousPage({ throwOnError: true }))
+
+      flushMicrotasks()
+
+      expect(fetched.error).toEqual(new Error('page 2 failed'))
+      expect(result.isFetchPreviousPageError()).toBeTrue()
+    }))
 
     it("isn't there without getPreviousPageParam: fetchPreviousPage() then fetches nothing and resolves at once", fakeAsync(() => {
       const api = server()
