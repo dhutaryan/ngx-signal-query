@@ -81,7 +81,7 @@ A call that waits for a fetch you cancel or remove still settles:
 
 - After **`cancelQueries`**, a `query()`, `infiniteQuery()` or `fetchQuery()` waiting for the fetch resolves with the data the cache holds or, if it holds none yet, rejects with a `CancelledError`.
 - After **`removeQueries`** or **`clear`**, it rejects with a `CancelledError`, even if the query had data: the data is gone.
-- `refetch()` and `invalidateQueries()` never reject: they resolve either way.
+- `refetch()` and `invalidateQueries()` resolve either way, unless `refetch()` is called with `throwOnError: true`: then it settles like a `query()` call.
 - A mutation's `mutateAsync()` settles as the mutation does: `clear()` doesn't stop one in flight, and one that waits in its scope rejects with a `CancelledError`.
 
 A `CancelledError` doesn't mean the request failed. Tell the two apart with `instanceof`:

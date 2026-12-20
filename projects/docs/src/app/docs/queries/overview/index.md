@@ -216,13 +216,28 @@ The flag waits for a fetch, so one has to happen: a component fetches as it star
 
 {% endraw %}
 
-It returns a promise that resolves once the fetch is back, with the `data` and `error` the query shows then. Called while the first load is still running, it lets that load show first, and the promise waits for a fetch made after the call. No such fetch comes if that load is cancelled or removed, or if by the time it lands the component has moved to another key or been destroyed and no enabled component shows the key: the promise then resolves as soon as the load is done. It never rejects: a failed fetch resolves with its error.
+It returns a promise that resolves once the fetch is back, with the `data` and `error` the query shows then. Called while the first load is still running, it lets that load show first, and the promise waits for a fetch made after the call. No such fetch comes if that load is cancelled or removed, or if by the time it lands the component has moved to another key or been destroyed and no enabled component shows the key: the promise then resolves as soon as the load is done. By default it never rejects: a failed fetch resolves with its error.
 
 ```ts
 protected async refresh(): Promise<void> {
   const { error } = await this.todos.refetch()
 
   if (!error) this.#toast.show('Up to date')
+}
+```
+
+It takes two options. With `throwOnError: true` the promise rejects instead, like a `query()` call: with the error of the fetch, or with a `CancelledError` when that fetch stops with no data to give. The query shows the failure as it does without the option. With `cancelRefetch: false` it waits for a fetch already in flight, such as a poll or the first load, rather than replacing it or fetching again after it; with none in flight, it fetches as usual. `fetchNextPage()` and `fetchPreviousPage()` of an infinite query take `throwOnError` too.
+
+```ts
+protected async refreshDashboard(): Promise<void> {
+  try {
+    await Promise.all([
+      this.todos.refetch({ throwOnError: true }),
+      this.stats.refetch({ throwOnError: true }),
+    ])
+  } catch {
+    this.#toast.show('Some of the data is out of date')
+  }
 }
 ```
 

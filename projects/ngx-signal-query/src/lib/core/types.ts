@@ -840,6 +840,33 @@ export type DefaultedQueryOptions<
   refetchIntervalInBackground: boolean
 }
 
+/**
+ * Options of `refetch()` on a query's result (see {@link QueryResult}):
+ * whether its promise rejects, and whether it replaces a fetch in flight.
+ * An infinite query's `fetchNextPage()` and `fetchPreviousPage()` take
+ * `throwOnError` too.
+ */
+export type RefetchOptions = {
+  /**
+   * Whether the call's promise rejects, like the client's `query()` does:
+   * with the error of the fetch it waits for, when that fails, or with a
+   * {@link CancelledError}, when that fetch stops with no data to give.
+   * Default `false`: it resolves whatever happens. The query's state is the
+   * same with either value. A failure nobody catches surfaces as an
+   * unhandled rejection, like any async call's.
+   */
+  throwOnError?: boolean
+  /**
+   * Whether a fetch of the query already in flight is replaced. Default
+   * `true`: it's cancelled and a fresh one starts, or, while the query has
+   * no data yet, it lands first and a fresh one follows, unless a retry of
+   * it already started after the call. With `false`, the call waits for that
+   * fetch instead, whatever started it, and starts none. With no fetch in
+   * flight, a fresh one starts either way.
+   */
+  cancelRefetch?: boolean
+}
+
 /** Reactive result returned by {@link injectQuery}; every field is a signal. */
 export type QueryResult<TData = unknown, TError = DefaultError> = {
   /**
@@ -969,9 +996,11 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
    * there's no data yet, let land and show first. Resolves once a fetch
    * started after the call has settled, or a fetch that replaced it has,
    * with `data` and `error` as the signals above hold them then. It never
-   * rejects: a failure shows in `error`.
+   * rejects unless `throwOnError` is set: a failure shows in `error`. With
+   * `cancelRefetch: false`, the call waits for a fetch already in flight
+   * instead of starting a fresh one (see {@link RefetchOptions}).
    *
-   * It resolves sooner, with no fresh fetch:
+   * It settles sooner, with no fresh fetch:
    * - once the fetch let land is done, if it's cancelled or removed, or if
    *   by the time it lands this query has moved to another key or been
    *   destroyed and no enabled component shows the key;
@@ -980,7 +1009,9 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
    *
    * While `optionsFn` throws, it throws that error, like `mutate()` does.
    */
-  refetch: () => Promise<{ data: TData | undefined; error: TError | null }>
+  refetch: (
+    options?: RefetchOptions,
+  ) => Promise<{ data: TData | undefined; error: TError | null }>
 }
 
 /**
@@ -1071,10 +1102,13 @@ export type InfiniteQueryResult<
    * is waited for instead, and no page is added: call it again once that
    * one is done. With no next page it does nothing, and with no pages yet it
    * fetches the first one. Resolves with `data` and `error` as the signals
-   * hold them once done; it never rejects: a failure shows in `error`. While
-   * `optionsFn` throws, it throws that error, like `refetch()` does.
+   * hold them once done; it never rejects unless `throwOnError` is set (see
+   * {@link RefetchOptions}): a failure shows in `error`. With
+   * `throwOnError`, it rejects when the fetch it waits for fails, a refetch
+   * of the list included. While `optionsFn` throws, it throws that error,
+   * like `refetch()` does.
    */
-  fetchNextPage: () => Promise<{
+  fetchNextPage: (options?: Pick<RefetchOptions, 'throwOnError'>) => Promise<{
     data: InfiniteData<TPage, TPageParam> | undefined
     error: TError | null
   }>
@@ -1083,7 +1117,9 @@ export type InfiniteQueryResult<
    * `getPreviousPageParam` gives, and adds it to the pages, as
    * `fetchNextPage()` does the next one.
    */
-  fetchPreviousPage: () => Promise<{
+  fetchPreviousPage: (
+    options?: Pick<RefetchOptions, 'throwOnError'>,
+  ) => Promise<{
     data: InfiniteData<TPage, TPageParam> | undefined
     error: TError | null
   }>

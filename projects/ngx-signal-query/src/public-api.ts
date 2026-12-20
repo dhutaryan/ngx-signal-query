@@ -48,6 +48,7 @@ export type {
   QueryStatus,
   RefetchIntervalValue,
   RefetchOnValue,
+  RefetchOptions,
   Register,
   RetryDelayValue,
   RetryOnMountValue,

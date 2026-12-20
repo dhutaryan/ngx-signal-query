@@ -2,7 +2,7 @@ import { type Injector, computed } from '@angular/core'
 
 import { infiniteQueryBehavior, pageParamFor } from './infinite-query-behavior'
 import { fetchArgsOf } from './query'
-import { createQueryObserver } from './query-observer'
+import { createQueryObserver, whenFetched } from './query-observer'
 import type {
   FetchDirection,
   InfiniteData,
@@ -49,10 +49,11 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
   // first one, or waits for the load in flight. A fetch already in flight is
   // waited for, whatever it is, and no page is added: asking for one next to
   // a refetch would mix pages read before it with pages read after. With no
-  // page to add, nothing is fetched. As refetch() does, it resolves with the
-  // signals' data and error once done, and never rejects.
+  // page to add, nothing is fetched. The promise settles as refetch()'s does
+  // (see whenFetched).
   const fetchPage = (
     direction: FetchDirection,
+    throwOnError?: boolean,
   ): ReturnType<
     InfiniteQueryResult<TPage, TError, TPageParam>['fetchNextPage']
   > => {
@@ -72,9 +73,7 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
         : q.fetch({ ...args, direction }, { by })
     })
 
-    return Promise.resolve(fetched)
-      .catch(() => undefined)
-      .then(() => ({ data: result.data(), error: result.error() }))
+    return whenFetched(fetched, result, throwOnError)
   }
 
   // Whether there's a page to add, read from the pages the query holds, not
@@ -121,8 +120,9 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
           !isFetchNextPageError() &&
           !isFetchPreviousPageError(),
       ),
-      fetchNextPage: () => fetchPage('forward'),
-      fetchPreviousPage: () => fetchPage('backward'),
+      fetchNextPage: (options) => fetchPage('forward', options?.throwOnError),
+      fetchPreviousPage: (options) =>
+        fetchPage('backward', options?.throwOnError),
       hasNextPage: hasPage('forward'),
       hasPreviousPage: hasPage('backward'),
       isFetchingNextPage,

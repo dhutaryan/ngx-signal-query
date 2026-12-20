@@ -18,6 +18,7 @@ import {
   type QueryStatus,
   type RefetchIntervalValue,
   type RefetchOnValue,
+  type RefetchOptions,
   type RetryOnMountValue,
   type StaleTimeValue,
 } from 'ngx-signal-query'
@@ -53,6 +54,27 @@ expectTypeOf(todos.errorUpdateCount()).toEqualTypeOf<number>()
 
 // 'paused' is in the type, though nothing sets it.
 expectTypeOf<FetchStatus>().toEqualTypeOf<'fetching' | 'paused' | 'idle'>()
+
+// refetch()
+
+// It takes throwOnError and cancelRefetch, both optional. With or without
+// them, it resolves with the data and the error.
+expectTypeOf<RefetchOptions>().toEqualTypeOf<{
+  throwOnError?: boolean
+  cancelRefetch?: boolean
+}>()
+expectTypeOf(todos.refetch).parameters.toEqualTypeOf<
+  [options?: RefetchOptions]
+>()
+expectTypeOf(
+  todos.refetch({ throwOnError: true, cancelRefetch: false }),
+).resolves.toEqualTypeOf<{ data: Todo[] | undefined; error: Error | null }>()
+
+// A misspelt option is an error, and so is a value of another type.
+// @ts-expect-error -- not an option
+todos.refetch({ throwOnErrors: true })
+// @ts-expect-error -- not a boolean
+todos.refetch({ cancelRefetch: 'no' })
 
 // initialData
 

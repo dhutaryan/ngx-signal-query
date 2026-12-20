@@ -839,17 +839,23 @@ export function createQueryObserver<
     failureReason: computed(() => query().state().fetchFailureReason),
     // Force a fresh fetch regardless of staleTime and enabled (explicit user
     // intent — get current data): a fetch in flight is replaced, or, with no
-    // data yet, let land first (see Query#refetch). However the fetch ends,
-    // the signals show it, so the promise resolves with their data and error
-    // and never rejects. While the observer is unlisted, nothing is fetched
-    // (see asObserver), and it resolves with them right away. While the
-    // options throw, it throws their error, like mutate() does.
-    refetch: () =>
-      Promise.resolve(
-        asObserver(({ q, args, by }) => q.refetch(args, { by, byHand: true })),
-      )
-        .catch(() => undefined)
-        .then(() => ({ data: result.data(), error: result.error() })),
+    // data yet, let land first (see Query#refetch); with cancelRefetch:
+    // false, it's joined instead (see Query#fetch). The promise settles as
+    // whenFetched says. While the observer is unlisted, nothing is fetched
+    // (see asObserver), and it resolves right away. While the options throw,
+    // it throws their error, like mutate() does. Its `options` argument is
+    // read with ?.: refetch passed to catch() gets the reason in its place,
+    // which may be null.
+    refetch: (options) =>
+      whenFetched(
+        asObserver(({ q, args, by }) =>
+          options?.cancelRefetch === false
+            ? q.fetch(args, { by })
+            : q.refetch(args, { by, byHand: true }),
+        ),
+        result,
+        options?.throwOnError,
+      ),
   }
 
   return {
@@ -862,4 +868,27 @@ export function createQueryObserver<
     options: defaultedOptions,
     asObserver,
   }
+}
+
+/**
+ * The promise that a fetching call on a query's result returns, such as
+ * refetch(): it settles once `fetched`, the fetch that the call waits for,
+ * has settled, or at once when there's none. It resolves with the data and
+ * the error that `result` shows then, and never rejects, unless
+ * `throwOnError` is set: then it rejects when `fetched` does, with the same
+ * error.
+ *
+ * @internal
+ */
+export function whenFetched<TData, TError>(
+  fetched: Promise<unknown> | undefined,
+  result: QueryResult<TData, TError>,
+  throwOnError = false,
+): Promise<{ data: TData | undefined; error: TError | null }> {
+  const done = Promise.resolve(fetched)
+
+  return (throwOnError ? done : done.catch(() => undefined)).then(() => ({
+    data: result.data(),
+    error: result.error(),
+  }))
 }

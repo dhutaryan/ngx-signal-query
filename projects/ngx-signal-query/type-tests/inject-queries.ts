@@ -8,6 +8,7 @@ import {
   type FetchStatus,
   type InjectQueriesOptions,
   type QueryKey,
+  type RefetchOptions,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string; done: boolean }
@@ -34,6 +35,11 @@ expectTypeOf(todos()[0].isRefetchError()).toEqualTypeOf<boolean>()
 expectTypeOf(todos()[0].isEnabled()).toEqualTypeOf<boolean>()
 expectTypeOf(todos()[0].errorUpdatedAt()).toEqualTypeOf<number>()
 expectTypeOf(todos()[0].errorUpdateCount()).toEqualTypeOf<number>()
+
+// An entry's refetch() takes the options that a query's does.
+expectTypeOf(todos()[0].refetch).parameters.toEqualTypeOf<
+  [options?: RefetchOptions]
+>()
 
 // queryFn's context
 

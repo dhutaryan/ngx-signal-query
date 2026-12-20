@@ -12,6 +12,7 @@ import {
   type InfiniteQueryResult,
   type QueryKey,
   type QueryStatus,
+  type RefetchOptions,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string }
@@ -42,6 +43,11 @@ expectTypeOf(todos.isRefetchError()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isEnabled()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.errorUpdatedAt()).toEqualTypeOf<number>()
 expectTypeOf(todos.errorUpdateCount()).toEqualTypeOf<number>()
+
+// refetch() takes the options that a query's does.
+expectTypeOf(todos.refetch).parameters.toEqualTypeOf<
+  [options?: RefetchOptions]
+>()
 
 // A Promise page, and a key with `as const`, whose type the query function
 // gets.
@@ -128,7 +134,18 @@ expectTypeOf(todos.fetchPreviousPage).returns.resolves.toEqualTypeOf<{
   data: InfiniteData<TodoPage, number> | undefined
   error: Error | null
 }>()
-expectTypeOf(todos.fetchNextPage).parameters.toEqualTypeOf<[]>()
+
+// fetchNextPage() and fetchPreviousPage() take throwOnError, like
+// refetch(), but not cancelRefetch: a page waits for a fetch in flight,
+// whatever it is.
+expectTypeOf(todos.fetchNextPage).parameters.toEqualTypeOf<
+  [options?: { throwOnError?: boolean }]
+>()
+expectTypeOf(todos.fetchPreviousPage).parameters.toEqualTypeOf<
+  [options?: { throwOnError?: boolean }]
+>()
+// @ts-expect-error -- a page waits for a fetch in flight
+todos.fetchNextPage({ cancelRefetch: false })
 
 // initialData
 

@@ -47,6 +47,7 @@ import { settled } from '../../spec-helpers/promises'
 import { appIsStable } from '../../spec-helpers/stability'
 import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { withDefaultOptions } from '../features/with-default-options'
+import { CancelledError } from './cancelled-error'
 import { injectQuery } from './inject-query'
 import { keepPreviousData } from './keep-previous-data'
 import { provideQueryClient } from './provider'
@@ -1271,7 +1272,8 @@ describe('injectQuery', () => {
     }))
 
     // refetch() resolves with the data and the error the signals hold once
-    // its fetch settles.
+    // its fetch settles, or, with throwOnError, rejects if that fetch fails
+    // or stops with no data to give.
     describe('refetch() promise', () => {
       it('resolves once the response lands, with its data and no error', fakeAsync(() => {
         const { queryFn, resolve } = requests<string>()
@@ -1366,6 +1368,112 @@ describe('injectQuery', () => {
         // fakeAsync rethrows an unhandled rejection when microtasks run.
         expect(() => flushMicrotasks()).not.toThrow()
         expect(result.isError()).toBe(true)
+      }))
+
+      it('rejects with the error of a refetch that fails, with throwOnError', fakeAsync(() => {
+        const error = new Error('down')
+        let fail = false
+        const { result } = mount(() => ({
+          queryKey: ['r'],
+          queryFn: () => (fail ? throwError(() => error) : of('a')),
+          retry: false,
+        }))
+
+        fail = true
+
+        const refetched = settled(result.refetch({ throwOnError: true }))
+
+        flushMicrotasks()
+
+        expect(refetched.error).toBe(error)
+        // The query shows the failure as it does without the option.
+        expect(result.error()).toBe(error)
+        expect(result.data()).toBe('a')
+      }))
+
+      it('rejects with a CancelledError once cancelQueries() stops the first load it waits for, with throwOnError', fakeAsync(() => {
+        const { queryFn } = requests<string>()
+        const { result } = mount(() => ({ queryKey: ['r'], queryFn }))
+        const refetched = settled(result.refetch({ throwOnError: true }))
+
+        client.cancelQueries({ queryKey: ['r'] })
+        flushMicrotasks()
+
+        expect(refetched.error).toBeInstanceOf(CancelledError)
+      }))
+
+      it('resolves with the data once cancelQueries() stops a refetch of a query that holds some, with throwOnError', fakeAsync(() => {
+        const { queryFn, resolve } = requests<string>()
+        const { result } = mount(() => ({ queryKey: ['r'], queryFn }))
+
+        resolve('a')
+
+        const refetched = settled(result.refetch({ throwOnError: true }))
+
+        client.cancelQueries({ queryKey: ['r'] })
+        flushMicrotasks()
+
+        expect(refetched.value).toEqual({ data: 'a', error: null })
+      }))
+
+      it('rejects with a CancelledError once removeQueries() removes the query, data and all, with throwOnError', fakeAsync(() => {
+        const { queryFn, resolve } = requests<string>()
+        const { result } = mount(() => ({ queryKey: ['r'], queryFn }))
+
+        resolve('a')
+
+        const refetched = settled(result.refetch({ throwOnError: true }))
+
+        client.removeQueries({ queryKey: ['r'] })
+        flushMicrotasks()
+
+        expect(refetched.error).toBeInstanceOf(CancelledError)
+      }))
+
+      it('resolves once the refetch lands, with throwOnError too', fakeAsync(() => {
+        const { queryFn, resolve } = requests<string>()
+        const { result } = mount(() => ({ queryKey: ['r'], queryFn }))
+
+        resolve('a')
+
+        const refetched = settled(result.refetch({ throwOnError: true }))
+
+        resolve('b')
+        flushMicrotasks()
+
+        expect(refetched.value).toEqual({ data: 'b', error: null })
+      }))
+
+      // An app may pass refetch on as a callback: catch() then hands it the
+      // reason in place of options, and that may be null.
+      it('refetches as usual when passed on as a callback that gets null', fakeAsync(() => {
+        const { queryFn, resolve } = requests<string>()
+        const { result } = mount(() => ({ queryKey: ['r'], queryFn }))
+
+        resolve('a')
+
+        const refetched = settled(Promise.reject(null).catch(result.refetch))
+
+        flushMicrotasks()
+        resolve('b')
+        flushMicrotasks()
+
+        expect(queryFn).toHaveBeenCalledTimes(2)
+        expect(refetched.value).toEqual({ data: 'b', error: null })
+      }))
+
+      it('surfaces a failure nobody catches as an unhandled rejection, with throwOnError', fakeAsync(() => {
+        const { result } = mount(() => ({
+          queryKey: ['r'],
+          queryFn: () => throwError(() => new Error('down')),
+          retry: false,
+        }))
+
+        flushMicrotasks()
+        result.refetch({ throwOnError: true })
+
+        // fakeAsync rethrows an unhandled rejection when microtasks run.
+        expect(() => flushMicrotasks()).toThrowError(/down/)
       }))
     })
   })
@@ -3449,6 +3557,25 @@ describe('injectQuery', () => {
         requests[0].reject(down)
         flushMicrotasks()
 
+        expect(watching.result.error()).toBe(down)
+        expect(watching.result.isFetching()).toBe(false)
+      }))
+
+      // Waiting with refetch({ cancelRefetch: false }) joins the request as
+      // the component, so once it has moved on its queryFn lends nothing.
+      it('fails at once when the component that waited for the request with cancelRefetch: false moved on', fakeAsync(() => {
+        const { queryFn: api, requests } = promiseRequests<string>()
+        const down = new Error('down')
+        const shown = panel(api)
+        const watching = reader(api)
+
+        shown.result.refetch({ cancelRefetch: false })
+        shown.value.set(2)
+        shown.fixture.detectChanges()
+        requests[0].reject(down)
+        flushMicrotasks()
+
+        expect(api.calls.allArgs()).toEqual([[1], [2]])
         expect(watching.result.error()).toBe(down)
         expect(watching.result.isFetching()).toBe(false)
       }))
@@ -8677,6 +8804,55 @@ describe('injectQuery', () => {
 
       expect(calls).toBe(2)
       expect(client.getQueryData(['todos'])).toBe('landed')
+    }))
+
+    it('refetch() with cancelRefetch: false waits for the fetch in flight instead of replacing it', fakeAsync(() => {
+      const { queryFn, inFlight, cancelled, resolve } = requests<string>()
+
+      client.setQueryData(['c'], 'cached')
+
+      const { result } = mount(() => ({ queryKey: ['c'], queryFn }))
+      const refetched = settled(result.refetch({ cancelRefetch: false }))
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
+      expect(cancelled()).toBe(0)
+      expect(inFlight()).toBe(1)
+
+      resolve('fresh')
+      flushMicrotasks()
+
+      expect(refetched.value).toEqual({ data: 'fresh', error: null })
+    }))
+
+    it('refetch() with cancelRefetch: false waits for a first load in flight, and fetches nothing after it', fakeAsync(() => {
+      const { queryFn, cancelled, resolve } = requests<string>()
+      const { result } = mount(() => ({ queryKey: ['c'], queryFn }))
+      const refetched = settled(result.refetch({ cancelRefetch: false }))
+
+      resolve('first')
+      flushMicrotasks()
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
+      expect(cancelled()).toBe(0)
+      expect(result.isFetching()).toBe(false)
+      expect(refetched.value).toEqual({ data: 'first', error: null })
+    }))
+
+    it('refetch() with cancelRefetch: false fetches when nothing is in flight, even a disabled query', fakeAsync(() => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['c'],
+        queryFn,
+        enabled: false,
+      }))
+      const refetched = settled(result.refetch({ cancelRefetch: false }))
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
+
+      resolve('fetched')
+      flushMicrotasks()
+
+      expect(refetched.value).toEqual({ data: 'fetched', error: null })
     }))
   })
 
