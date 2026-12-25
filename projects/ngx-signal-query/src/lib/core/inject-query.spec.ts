@@ -66,17 +66,17 @@ import { type Deferred, deferred } from './utils'
 // Mounts injectQuery in a host component, as mountHost() mounts anything:
 // its options may read the host's input.required `value`. Returns the result,
 // the parent's `value` signal and the fixture.
-function mount<TData, TError = Error, TValue = number>(
-  optionsFn: (value: Signal<TValue>) => QueryOptions<TData, TError>,
+function mount<TData, TError = Error, TValue = number, TSelected = TData>(
+  optionsFn: (value: Signal<TValue>) => QueryOptions<TData, TError, TSelected>,
   value?: TValue,
 ): {
   fixture: ComponentFixture<unknown>
-  result: QueryResult<TData, TError>
+  result: QueryResult<TSelected, TError>
   value: WritableSignal<TValue>
 } {
   const mounted = mountHost(
     (hostValue: Signal<TValue>) =>
-      injectQuery<TData, TError>(() => optionsFn(hostValue)),
+      injectQuery<TData, TError, TSelected>(() => optionsFn(hostValue)),
     value,
   )
 
@@ -4737,6 +4737,28 @@ describe('injectQuery', () => {
       expect(result.data()).toBe('page1')
       expect(result.isPlaceholderData()).toBe(true)
     }))
+
+    it('lets the function read error() of its own query', () => {
+      const { queryFn } = requests<string>()
+
+      @Component({ template: '' })
+      class Host {
+        readonly todo: QueryResult<string> = injectQuery(() => ({
+          queryKey: ['todo'],
+          queryFn,
+          placeholderData: () => (this.todo.error() ? undefined : 'loading'),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(Host)
+
+      fixture.detectChanges()
+
+      const { todo } = fixture.componentInstance
+
+      expect(todo.error()).toBeNull()
+      expect(todo.data()).toBe('loading')
+    })
 
     it('passes the function the query that the component left, along with its data: its key and its hash, its state, and the meta of its latest fetch', () => {
       const { queryFn, resolve } = requests<string[]>()
@@ -9894,6 +9916,43 @@ describe('injectQuery', () => {
       expect(result.isPending()).toBe(true)
       expect(result.isFetching()).toBe(true)
     })
+
+    it('may read the error of its own query once that has started', () => {
+      const { queryFn, resolve, fail } = requests<string>()
+
+      // Searches from three letters on, and not again after a failure.
+      @Component({ template: '{{ found.data() }}' })
+      class Search {
+        readonly term = signal('')
+        readonly found: QueryResult<string> = injectQuery(() => ({
+          queryKey: ['search', this.term()],
+          queryFn,
+          retry: false,
+          enabled:
+            this.term().length > 2 &&
+            !this.found.error() &&
+            !this.found.errorUpdatedAt(),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(Search)
+      const { term, found } = fixture.componentInstance
+
+      fixture.detectChanges()
+      term.set('milk')
+      fixture.detectChanges()
+      resolve('Buy milk')
+      fixture.detectChanges()
+
+      expect(fixture.nativeElement.textContent).toBe('Buy milk')
+
+      found.refetch()
+      fail(new Error('down'))
+      fixture.detectChanges()
+
+      expect(found.error()).toEqual(new Error('down'))
+      expect(found.isEnabled()).toBe(false)
+    })
   })
 
   describe('an options function that throws', () => {
@@ -9958,6 +10017,18 @@ describe('injectQuery', () => {
       )
       expect(fixture.componentInstance.query.error()).toBe(serverError)
     }))
+
+    it('shows the error of its query with a select too, while data() throws', () => {
+      const fixture = mountPanel(() => throwError(() => new Error('down')), {
+        select: (title) => title.toUpperCase(),
+      })
+      const { item, query } = fixture.componentInstance
+
+      item.set(null)
+
+      expect(() => query.data()).toThrow()
+      expect(query.error()).toEqual(new Error('down'))
+    })
 
     it('retries through another component still showing the key', fakeAsync(() => {
       const serverError = new Error('server unavailable')
@@ -10766,6 +10837,726 @@ describe('injectQuery', () => {
 
         expect(client.getQueryData(['row', 1])).not.toBe(first)
       })
+    })
+  })
+
+  // What a component makes of the query's data for itself: the cache holds the
+  // data as queryFn gave it.
+  describe('select', () => {
+    type Row = Todo & { done: boolean }
+
+    // What the server returns: a fresh array of fresh rows on every call.
+    const rows = (): Row[] => [
+      { id: 1, title: 'Buy milk', done: false },
+      { id: 2, title: 'Call Bob', done: true },
+    ]
+    const count = (todos: Row[]): number => todos.length
+
+    // The title of the todo a component shows. It throws when the list
+    // doesn't have it, as reading a field that isn't there does.
+    const titleOf =
+      (id: Signal<number>) =>
+      (todos: Row[]): string => {
+        const todo = todos.find((todo) => todo.id === id())
+
+        if (!todo) throw new Error(`no todo ${id()}`)
+
+        return todo.title
+      }
+
+    it('gives each component what its own select makes of the data, which they share', () => {
+      const { queryFn, resolve } = requests<Row[]>()
+      const list = mount(() => ({ queryKey: ['todos'], queryFn }))
+      const total = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        select: count,
+      }))
+      const title = mount(
+        (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+        2,
+      )
+      const response = rows()
+
+      resolve(response)
+
+      expect(queryFn).toHaveBeenCalledTimes(1)
+      expect(list.result.data()).toBe(response)
+      expect(total.result.data()).toBe(2)
+      expect(title.result.data()).toBe('Call Bob')
+      expect(client.getQueryData(['todos'])).toBe(response)
+    })
+
+    it('gives what it makes of the data that the cache already holds', () => {
+      const { queryFn } = requests<Row[]>()
+
+      client.setQueryData(['todos'], rows())
+
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        select: count,
+        staleTime: Infinity,
+      }))
+
+      expect(result.data()).toBe(2)
+      expect(queryFn).not.toHaveBeenCalled()
+    })
+
+    it('resolves refetch() with what it gives', fakeAsync(() => {
+      const { queryFn, resolve } = requests<Row[]>()
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        select: count,
+      }))
+
+      resolve(rows())
+
+      const refetched = settled(result.refetch())
+
+      resolve([...rows(), { id: 3, title: 'Pay rent', done: false }])
+      flushMicrotasks()
+
+      expect(refetched.value).toEqual({ data: 3, error: null })
+    }))
+
+    it('counts as a success when it gives undefined', () => {
+      const { result } = mount(
+        (id) => ({
+          queryKey: ['todos'],
+          queryFn: () => of(rows()),
+          select: (todos: Row[]) => todos.find((todo) => todo.id === id()),
+        }),
+        3,
+      )
+
+      expect(result.data()).toBeUndefined()
+      expect(result.status()).toBe('success')
+      expect(result.isLoading()).toBe(false)
+    })
+
+    it('gets null, which is data too', () => {
+      const { result } = mount(() => ({
+        queryKey: ['user'],
+        queryFn: () => of<{ name: string } | null>(null),
+        select: (user) => user?.name ?? 'Guest',
+      }))
+
+      expect(result.data()).toBe('Guest')
+    })
+
+    it('may give null, which data() shows as such', () => {
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn: () => of(rows()),
+        select: (todos: Row[]) => todos.find((todo) => todo.id === 3) ?? null,
+      }))
+
+      expect(result.data()).toBeNull()
+      expect(result.isSuccess()).toBe(true)
+    })
+
+    describe('runs', () => {
+      it('once the data is there, and not again while neither the data nor the function changes', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const select = jasmine.createSpy('select').and.callFake(count)
+        const { fixture, result, value } = mount(
+          (staleTime) => ({
+            queryKey: ['todos'],
+            queryFn,
+            select,
+            staleTime: staleTime(),
+          }),
+          0,
+        )
+
+        expect(result.data()).toBeUndefined()
+        expect(select).not.toHaveBeenCalled()
+
+        resolve(rows())
+
+        expect(result.data()).toBe(2)
+
+        // Other options with the same function.
+        value.set(1000)
+        fixture.detectChanges()
+
+        expect(result.data()).toBe(2)
+
+        // A refetch that brings the same data.
+        result.refetch()
+
+        expect(result.isFetching()).toBe(true)
+        expect(result.data()).toBe(2)
+
+        resolve(rows())
+
+        expect(result.isFetching()).toBe(false)
+        expect(result.data()).toBe(2)
+        expect(select).toHaveBeenCalledTimes(1)
+      })
+
+      it('again when a signal it reads changes, without a request', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { fixture, result, value } = mount(
+          (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+          1,
+        )
+
+        resolve(rows())
+
+        expect(result.data()).toBe('Buy milk')
+
+        value.set(2)
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('Call Bob')
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      it('again when the options give another function, without a request', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { fixture, result, value } = mount((done) => {
+          const shown = done()
+
+          return {
+            queryKey: ['todos'],
+            queryFn,
+            select: (todos: Row[]) =>
+              todos
+                .filter((todo) => todo.done === shown)
+                .map((todo) => todo.title),
+          }
+        }, false)
+
+        resolve(rows())
+
+        expect(result.data()).toEqual(['Buy milk'])
+
+        value.set(true)
+        fixture.detectChanges()
+
+        expect(result.data()).toEqual(['Call Bob'])
+        expect(queryFn).toHaveBeenCalledTimes(1)
+      })
+
+      // The options are those of the next key then, and the data is still that
+      // of the one before.
+      it('not between a key change and change detection: what it gave before stays', () => {
+        const id = signal(1)
+        const seen: Array<[number, number]> = []
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todo', id()],
+          queryFn: () => of(rows()[id() - 1]),
+          select: (todo: Row) => {
+            seen.push([id(), todo.id])
+
+            return `${id()}. ${todo.title}`
+          },
+        }))
+
+        expect(result.data()).toBe('1. Buy milk')
+
+        id.set(2)
+
+        expect(result.data()).toBe('1. Buy milk')
+
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('2. Call Bob')
+        expect(seen).toEqual([
+          [1, 1],
+          [2, 2],
+        ])
+      })
+
+      it('not between the two for a result first read there either, which is pending until then', () => {
+        const id = signal(1)
+        const select = jasmine
+          .createSpy('select')
+          .and.callFake((todo: Row) => todo.title)
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todo', id()],
+          queryFn: () => of(rows()[id() - 1]),
+          select,
+        }))
+
+        id.set(2)
+
+        expect(result.isPending()).toBe(true)
+        expect(result.data()).toBeUndefined()
+        expect(select).not.toHaveBeenCalled()
+
+        fixture.detectChanges()
+
+        expect(result.isPending()).toBe(false)
+        expect(result.data()).toBe('Call Bob')
+      })
+    })
+
+    describe('structural sharing', () => {
+      it('keeps data() when the data changed and what it gives did not', () => {
+        let response = rows()
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn: () => of(response),
+          select: (todos: Row[]) => todos.filter((todo) => !todo.done),
+        }))
+        const open = result.data()
+
+        expect(open).toEqual([rows()[0]])
+
+        // The todo that's done, which it leaves out, has a new title.
+        response = [rows()[0], { ...rows()[1], title: 'Call Rob' }]
+        result.refetch()
+
+        expect(client.getQueryData(['todos'])).toEqual(response)
+        expect(result.data()).toBe(open)
+      })
+
+      it("keeps the parts of what it gives that didn't change", () => {
+        let response = rows()
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn: () => of(response),
+          select: (todos: Row[]) =>
+            todos.map(({ id, title }) => ({ id, label: title.toUpperCase() })),
+        }))
+        const before = result.data()!
+
+        response = [rows()[0], { ...rows()[1], title: 'Call Rob' }]
+        result.refetch()
+
+        const after = result.data()!
+
+        expect(after).toEqual([
+          { id: 1, label: 'BUY MILK' },
+          { id: 2, label: 'CALL ROB' },
+        ])
+        expect(after[0]).toBe(before[0])
+      })
+
+      it('keeps data() when what it gives for the next key is the same', () => {
+        const { queryFn } = requests<Row[]>()
+
+        client.setQueryData(['todos', 1], rows())
+        client.setQueryData(['todos', 2], rows())
+
+        const { fixture, result, value } = mount(
+          (list) => ({
+            queryKey: ['todos', list()],
+            queryFn,
+            staleTime: Infinity,
+            select: (todos: Row[]) => todos.map((todo) => todo.title),
+          }),
+          1,
+        )
+        const before = result.data()
+
+        value.set(2)
+        fixture.detectChanges()
+
+        expect(before).toEqual(['Buy milk', 'Call Bob'])
+        expect(result.data()).toBe(before)
+      })
+
+      it('keeps data() with a structuralSharing function too, which merges only the data', () => {
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn: () => of(rows()),
+          select: (todos: Row[]) => todos.map((todo) => todo.title),
+          structuralSharing: (_, newData) => newData,
+        }))
+        const before = result.data()
+
+        result.refetch()
+
+        expect(before).toEqual(['Buy milk', 'Call Bob'])
+        expect(result.data()).toBe(before)
+      })
+
+      it('is off for what it gives too with structuralSharing: false', () => {
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn: () => of(rows()),
+          select: (todos: Row[]) => todos.map((todo) => todo.title),
+          structuralSharing: false,
+        }))
+        const before = result.data()
+
+        result.refetch()
+
+        expect(result.data()).toEqual(['Buy milk', 'Call Bob'])
+        expect(result.data()).not.toBe(before)
+      })
+
+      it('passes a structuralSharing function the data, not what select gives', () => {
+        const calls: unknown[][] = []
+        const { result } = mount(() => ({
+          queryKey: ['todos'],
+          queryFn: () => of(rows()),
+          select: count,
+          structuralSharing: (oldData, newData) => {
+            calls.push([oldData, newData])
+
+            return newData
+          },
+        }))
+
+        expect(result.data()).toBe(2)
+
+        result.refetch()
+
+        expect(result.data()).toBe(2)
+        expect(calls).toEqual([
+          [undefined, rows()],
+          [rows(), rows()],
+        ])
+      })
+    })
+
+    it('gives what it makes of initialData until the response is in', () => {
+      const { queryFn, resolve } = requests<Row[]>()
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        initialData: rows(),
+        select: count,
+      }))
+
+      expect(result.isSuccess()).toBe(true)
+      expect(result.data()).toBe(2)
+
+      resolve([])
+
+      expect(result.data()).toBe(0)
+    })
+
+    it('gives what it makes of placeholderData while the query loads', () => {
+      const { queryFn, resolve } = requests<Row[]>()
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        placeholderData: rows(),
+        select: count,
+      }))
+
+      expect(result.isPlaceholderData()).toBe(true)
+      expect(result.data()).toBe(2)
+
+      resolve([])
+
+      expect(result.isPlaceholderData()).toBe(false)
+      expect(result.data()).toBe(0)
+    })
+
+    it('gives what it makes of the page before, which keepPreviousData keeps while the next one loads', () => {
+      const { queryFn, resolve } = requests<Row[]>()
+      const { fixture, result, value } = mount(
+        (page) => ({
+          queryKey: ['todos', page()],
+          queryFn,
+          placeholderData: keepPreviousData,
+          select: (todos: Row[]) => todos.map((todo) => todo.title),
+        }),
+        1,
+      )
+
+      resolve(rows())
+      value.set(2)
+      fixture.detectChanges()
+
+      expect(result.isPlaceholderData()).toBe(true)
+      expect(result.data()).toEqual(['Buy milk', 'Call Bob'])
+
+      resolve([{ id: 3, title: 'Pay rent', done: false }])
+
+      expect(result.isPlaceholderData()).toBe(false)
+      expect(result.data()).toEqual(['Pay rent'])
+    })
+
+    it('keeps what it gave when a refetch fails', () => {
+      const { queryFn, resolve, fail } = requests<Row[]>()
+      const { result } = mount(() => ({
+        queryKey: ['todos'],
+        queryFn,
+        retry: false,
+        select: count,
+      }))
+
+      resolve(rows())
+      result.refetch()
+      fail(new Error('down'))
+
+      expect(result.error()).toEqual(new Error('down'))
+      expect(result.isRefetchError()).toBe(true)
+      expect(result.data()).toBe(2)
+    })
+
+    describe('that throws', () => {
+      it('is the error of its component, while the query and the other components have the data', fakeAsync(() => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const list = mount(() => ({ queryKey: ['todos'], queryFn }))
+        const { result } = mount(
+          (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+          3,
+        )
+
+        tick(100)
+        resolve(rows())
+
+        expect(result.status()).toBe('error')
+        expect(result.isSuccess()).toBe(false)
+        expect(result.error()).toEqual(new Error('no todo 3'))
+        expect(result.errorUpdatedAt()).toBe(Date.now())
+        expect(result.isLoadingError()).toBe(true)
+        expect(result.data()).toBeUndefined()
+        // The fetch itself didn't fail.
+        expect(result.failureCount()).toBe(0)
+        expect(result.errorUpdateCount()).toBe(0)
+        expect(list.result.isSuccess()).toBe(true)
+        expect(list.result.data()).toEqual(rows())
+        expect(client.getQueryState(['todos'])?.status).toBe('success')
+      }))
+
+      it('keeps the last value it gave, and recovers with the next data it takes', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { result } = mount(
+          (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+          2,
+        )
+
+        resolve(rows())
+
+        expect(result.data()).toBe('Call Bob')
+
+        // Todo 2 is gone from the list, then it's there again.
+        result.refetch()
+        resolve([rows()[0]])
+
+        expect(result.error()).toEqual(new Error('no todo 2'))
+        expect(result.isRefetchError()).toBe(true)
+        expect(result.data()).toBe('Call Bob')
+
+        result.refetch()
+        resolve(rows())
+
+        expect(result.isSuccess()).toBe(true)
+        expect(result.error()).toBeNull()
+        expect(result.data()).toBe('Call Bob')
+      })
+
+      it('shows its error to a read before the first effect run', () => {
+        client.setQueryData(['todos'], rows())
+
+        @Component({ template: '' })
+        class Host {
+          readonly title = injectQuery(() => ({
+            queryKey: ['todos'],
+            queryFn: () => of(rows()),
+            select: titleOf(signal(3)),
+          }))
+        }
+
+        const { title } = TestBed.createComponent(Host).componentInstance
+
+        expect(title.error()).toEqual(new Error('no todo 3'))
+      })
+
+      it('shows its error for as long as the options have it', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const select = titleOf(signal(3))
+        const { fixture, result, value } = mount(
+          (selects) => ({
+            queryKey: ['todos'],
+            queryFn,
+            select: selects() ? select : undefined,
+          }),
+          false,
+        )
+
+        resolve(rows())
+
+        expect(result.error()).toBeNull()
+
+        value.set(true)
+        fixture.detectChanges()
+
+        expect(result.error()).toEqual(new Error('no todo 3'))
+
+        value.set(false)
+        fixture.detectChanges()
+
+        expect(result.error()).toBeNull()
+      })
+
+      it('recovers when a signal it reads changes', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { fixture, result, value } = mount(
+          (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+          3,
+        )
+
+        resolve(rows())
+
+        expect(result.isError()).toBe(true)
+
+        value.set(1)
+        fixture.detectChanges()
+
+        expect(result.error()).toBeNull()
+        expect(result.data()).toBe('Buy milk')
+      })
+
+      it("shows its own error when a refetch has failed too, not the refetch's", () => {
+        const { queryFn, resolve, fail } = requests<Row[]>()
+        const { result } = mount(
+          (id) => ({
+            queryKey: ['todos'],
+            queryFn,
+            retry: false,
+            select: titleOf(id),
+          }),
+          3,
+        )
+
+        resolve(rows())
+        result.refetch()
+        fail(new Error('down'))
+
+        expect(client.getQueryState(['todos'])?.error).toEqual(
+          new Error('down'),
+        )
+        expect(result.error()).toEqual(new Error('no todo 3'))
+      })
+
+      it('on placeholderData leaves no placeholder to show, and recovers with the data', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { result } = mount(
+          (id) => ({
+            queryKey: ['todos'],
+            queryFn,
+            placeholderData: [],
+            select: titleOf(id),
+          }),
+          2,
+        )
+
+        expect(result.error()).toEqual(new Error('no todo 2'))
+        expect(result.isPlaceholderData()).toBe(false)
+        expect(result.data()).toBeUndefined()
+
+        resolve(rows())
+
+        expect(result.error()).toBeNull()
+        expect(result.data()).toBe('Call Bob')
+      })
+
+      it("doesn't leave the value it gave for placeholderData", () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { result } = mount(
+          (id) => ({
+            queryKey: ['todos'],
+            queryFn,
+            placeholderData: rows(),
+            select: titleOf(id),
+          }),
+          2,
+        )
+
+        expect(result.data()).toBe('Call Bob')
+
+        // The server doesn't have todo 2.
+        resolve([rows()[0]])
+
+        expect(result.error()).toEqual(new Error('no todo 2'))
+        expect(result.data()).toBeUndefined()
+      })
+
+      it('keeps the last value it gave when the query before had the very same data', () => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const none: Row[] = []
+        // One function for every list, as one written outside the options is:
+        // for the same data it doesn't run again.
+        const theOnly = (todos: Row[]): string => {
+          if (todos.length > 1) throw new Error('more than one')
+
+          return todos[0]?.title ?? 'none'
+        }
+        const { fixture, result, value } = mount(
+          (list) => ({
+            queryKey: ['todos', list()],
+            queryFn,
+            initialData: none,
+            select: theOnly,
+          }),
+          1,
+        )
+
+        expect(result.data()).toBe('none')
+
+        value.set(2)
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('none')
+
+        resolve(rows())
+
+        expect(result.error()).toEqual(new Error('more than one'))
+        expect(result.data()).toBe('none')
+      })
+
+      it("doesn't leave the value it gave for another query", () => {
+        const { queryFn } = requests<Row[]>()
+
+        client.setQueryData(['todos', 1], rows())
+        client.setQueryData(['todos', 2], [])
+
+        const { fixture, result, value } = mount(
+          (list) => ({
+            queryKey: ['todos', list()],
+            queryFn,
+            staleTime: Infinity,
+            select: (todos: Row[]) => {
+              if (!todos.length) throw new Error('no todos')
+
+              return todos[0].title
+            },
+          }),
+          1,
+        )
+
+        expect(result.data()).toBe('Buy milk')
+
+        value.set(2)
+        fixture.detectChanges()
+
+        expect(result.error()).toEqual(new Error('no todos'))
+        expect(result.data()).toBeUndefined()
+      })
+
+      it('resolves refetch() with its error and the last value it gave', fakeAsync(() => {
+        const { queryFn, resolve } = requests<Row[]>()
+        const { result } = mount(
+          (id) => ({ queryKey: ['todos'], queryFn, select: titleOf(id) }),
+          2,
+        )
+
+        resolve(rows())
+
+        expect(result.data()).toBe('Call Bob')
+
+        const refetched = settled(result.refetch())
+
+        resolve([rows()[0]])
+        flushMicrotasks()
+
+        expect(refetched.value).toEqual({
+          data: 'Call Bob',
+          error: new Error('no todo 2'),
+        })
+      }))
     })
   })
 

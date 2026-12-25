@@ -12,13 +12,14 @@ import type {
 } from './types'
 
 /**
- * One observed infinite query: its reactive result and a `destroy()` that
- * ends the observation.
+ * One observed infinite query: its reactive result, whose data is what select
+ * gives, or the pages without one, and a `destroy()` that ends the
+ * observation.
  *
  * @internal
  */
-export interface InfiniteQueryObserver<TPage, TError, TPageParam> {
-  result: InfiniteQueryResult<TPage, TError, TPageParam>
+export interface InfiniteQueryObserver<TData, TError> {
+  result: InfiniteQueryResult<TData, TError>
   destroy: () => void
 }
 
@@ -30,15 +31,27 @@ export interface InfiniteQueryObserver<TPage, TError, TPageParam> {
  *
  * @internal
  */
-export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
-  optionsFn: () => InfiniteQueryOptions<TPage, TError, QueryKey, TPageParam>,
+export function createInfiniteQueryObserver<
+  TPage,
+  TError,
+  TSelected,
+  TPageParam,
+>(
+  optionsFn: () => InfiniteQueryOptions<
+    TPage,
+    TError,
+    TSelected,
+    QueryKey,
+    TPageParam
+  >,
   injector: Injector,
-): InfiniteQueryObserver<TPage, TError, TPageParam> {
+): InfiniteQueryObserver<InfiniteData<TPage, TPageParam> | TSelected, TError> {
   const { result, destroy, state, options, asObserver } = createQueryObserver<
     InfiniteData<TPage, TPageParam>,
     TError,
     TPage,
-    InfiniteQueryOptions<TPage, TError, QueryKey, TPageParam>
+    TSelected,
+    InfiniteQueryOptions<TPage, TError, TSelected, QueryKey, TPageParam>
   >(optionsFn, injector, (options) => ({
     ...fetchArgsOf(options),
     behavior: infiniteQueryBehavior(options),
@@ -55,7 +68,10 @@ export function createInfiniteQueryObserver<TPage, TError, TPageParam>(
     direction: FetchDirection,
     throwOnError?: boolean,
   ): ReturnType<
-    InfiniteQueryResult<TPage, TError, TPageParam>['fetchNextPage']
+    InfiniteQueryResult<
+      InfiniteData<TPage, TPageParam> | TSelected,
+      TError
+    >['fetchNextPage']
   > => {
     const fetched = asObserver(({ q, options, args, by }) => {
       const { data, fetchStatus } = q.state()

@@ -14,6 +14,7 @@ import type {
   QueryKey,
   QueryOptions,
   QueryResult,
+  WithoutSelect,
 } from './types'
 
 /**
@@ -70,15 +71,17 @@ export function injectQuery<
   TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
-  optionsFn: () => DefinedInitialDataOptions<TData, TError, TQueryKey>,
+  optionsFn: () => WithoutSelect<
+    DefinedInitialDataOptions<TData, TError, TData, TQueryKey>
+  >,
   options?: { injector?: Injector },
 ): DefinedQueryResult<TData, TError>
 
-// Any other options, whose data() may be undefined. It repeats the JSDoc
-// above, with its own @returns: an editor's parameter hints show the JSDoc of
-// the signature they pick, and of no other. TypeScript types the callbacks in
-// the options while it tries the signature above, so the two signatures have
-// to type them alike.
+// Any other options without a select, whose data() may be undefined. It
+// repeats the JSDoc above, with its own @returns: an editor's parameter hints
+// show the JSDoc of the signature they pick, and of no other. TypeScript types
+// the callbacks in the options while it tries the first signature, so all four
+// signatures have to type them alike.
 /**
  * Runs a cached, reactive query and exposes its state as signals.
  *
@@ -131,27 +134,128 @@ export function injectQuery<
   TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 >(
-  optionsFn: () => QueryOptions<TData, TError, TQueryKey>,
+  optionsFn: () => WithoutSelect<QueryOptions<TData, TError, TData, TQueryKey>>,
   options?: { injector?: Injector },
 ): QueryResult<TData, TError>
 
-// One implementation for both signatures: they differ only in their types.
+// Options with a select, seeded and not: data() has the type of what select
+// gives. The JSDoc of these two signatures is about the select.
+/**
+ * Runs a cached, reactive query whose `data()` holds what `select` makes of
+ * the query's data, such as a part of it, a count, or the rows that pass a
+ * filter. The cache keeps the data itself, so components on the same key
+ * share it and its requests, each with a `select` of its own or none.
+ *
+ * Otherwise it works as it does without a `select`. `optionsFn` is read in a
+ * reactive context, so when a value in the key changes, the query switches to
+ * the new key and fetches it. The query is bound to the current injection
+ * context and cleans up when that context is destroyed.
+ *
+ * Must run in an injection context, or be given an explicit `injector`.
+ *
+ * @typeParam TQueryFnData - Type of the data resolved by `queryFn`.
+ * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives.
+ * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+ *   with.
+ * @param optionsFn - Factory returning the {@link QueryOptions}, re-evaluated
+ *   reactively.
+ * @param options - Optional `injector` to use outside an injection context.
+ * @returns A {@link DefinedQueryResult}: the signals of a
+ *   {@link QueryResult}, with `data()` of the type that `select` gives, since
+ *   `initialData` always seeds the query, plus a `refetch()` that forces a
+ *   fresh fetch.
+ *
+ * @example
+ * ```ts
+ * readonly openCount = injectQuery(() => ({
+ *   ...this.#queries.todos(),
+ *   select: (todos) => todos.filter((todo) => !todo.done).length,
+ * }))
+ *
+ * // <p>{{ openCount.data() }} open</p>
+ * ```
+ */
 export function injectQuery<
-  TData,
+  TQueryFnData,
   TError = DefaultError,
+  TData = TQueryFnData,
   TQueryKey extends QueryKey = QueryKey,
 >(
-  optionsFn: () => QueryOptions<TData, TError, TQueryKey>,
+  optionsFn: () => DefinedInitialDataOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryKey
+  >,
   options?: { injector?: Injector },
-): QueryResult<TData, TError> {
+): DefinedQueryResult<TData, TError>
+
+/**
+ * Runs a cached, reactive query whose `data()` holds what `select` makes of
+ * the query's data, such as a part of it, a count, or the rows that pass a
+ * filter. The cache keeps the data itself, so components on the same key
+ * share it and its requests, each with a `select` of its own or none.
+ *
+ * Otherwise it works as it does without a `select`. `optionsFn` is read in a
+ * reactive context, so when a value in the key changes, the query switches to
+ * the new key and fetches it. The query is bound to the current injection
+ * context and cleans up when that context is destroyed.
+ *
+ * Must run in an injection context, or be given an explicit `injector`.
+ *
+ * @typeParam TQueryFnData - Type of the data resolved by `queryFn`.
+ * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives.
+ * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+ *   with.
+ * @param optionsFn - Factory returning the {@link QueryOptions}, re-evaluated
+ *   reactively.
+ * @param options - Optional `injector` to use outside an injection context.
+ * @returns A {@link QueryResult} of signals, with `data()` holding what
+ *   `select` gives, or `undefined` while there's no data, plus a `refetch()`
+ *   that forces a fresh fetch.
+ *
+ * @example
+ * ```ts
+ * readonly openCount = injectQuery(() => ({
+ *   ...this.#queries.todos(),
+ *   select: (todos) => todos.filter((todo) => !todo.done).length,
+ * }))
+ *
+ * // <p>{{ openCount.data() ?? '…' }} open</p>
+ * ```
+ */
+export function injectQuery<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  optionsFn: () => QueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+  options?: { injector?: Injector },
+): QueryResult<TData, TError>
+
+// One implementation for all four signatures: they differ only in their
+// types. Its data is what select gives, or the query's data without one.
+export function injectQuery<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  optionsFn: () => QueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+  options?: { injector?: Injector },
+): QueryResult<TQueryFnData | TData, TError> {
   if (!options?.injector) assertInInjectionContext(injectQuery)
 
   const injector = options?.injector ?? inject(Injector)
-  const { result, destroy } = createQueryObserver<TData, TError>(
-    optionsFn,
-    injector,
-    fetchArgsOf,
-  )
+  const { result, destroy } = createQueryObserver<
+    TQueryFnData,
+    TError,
+    TQueryFnData,
+    TData
+  >(optionsFn, injector, fetchArgsOf)
 
   // The observation lives as long as the owning context (component or
   // injector): tear it down with it.

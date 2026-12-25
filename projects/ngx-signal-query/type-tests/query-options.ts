@@ -149,6 +149,118 @@ queryOptions({ queryKey: ['todo', id] as const, queryFn: fetchTodo })
 // @ts-expect-error -- written for a todo's key
 queryOptions({ queryKey: ['user', 'ann'] as const, queryFn: fetchTodo })
 
+// select
+
+// It gets the data that queryFn gives, and gives the third type argument.
+expectTypeOf<QueryOptions<Todo[], Error, number>['select']>().toEqualTypeOf<
+  ((data: Todo[]) => number) | undefined
+>()
+
+// A definition with a select gives its queries what select gives, and its key
+// still carries the data that the cache holds.
+declare const client: QueryClient
+
+const openCount = queryOptions({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos) => {
+    expectTypeOf(todos).toEqualTypeOf<Todo[]>()
+
+    return todos.filter((todo) => !todo.done).length
+  },
+})
+
+expectTypeOf(openCount).toEqualTypeOf<
+  QueryOptions<Todo[], Error, number, DataTag<string[], Todo[]>>
+>()
+expectTypeOf(injectQuery(() => openCount).data()).toEqualTypeOf<
+  number | undefined
+>()
+expectTypeOf(client.getQueryData(openCount.queryKey)).toEqualTypeOf<
+  Todo[] | undefined
+>()
+
+// One made of another definition takes a select too: inline, or written apart,
+// such as a generic one that fits any list.
+const byId =
+  (itemId: number) =>
+  <TItem extends { id: number }>(items: TItem[]) =>
+    items.find((item) => item.id === itemId)
+const titles = queryOptions({
+  ...list,
+  select: (todos) => todos.map((todo) => todo.title),
+})
+const fromList = queryOptions({ ...list, select: byId(id) })
+
+// One made in place by a helper takes its types from the definition's data.
+const pluck =
+  <TItem, TField extends keyof TItem>(field: TField) =>
+  (items: TItem[]) =>
+    items.map((item) => item[field])
+const plucked = queryOptions({ ...list, select: pluck('title') })
+
+expectTypeOf(injectQuery(() => titles).data()).toEqualTypeOf<
+  string[] | undefined
+>()
+expectTypeOf(injectQuery(() => fromList).data()).toEqualTypeOf<
+  Todo | undefined
+>()
+expectTypeOf(injectQuery(() => plucked).data()).toEqualTypeOf<
+  string[] | undefined
+>()
+expectTypeOf(client.getQueryData(fromList.queryKey)).toEqualTypeOf<
+  Todo[] | undefined
+>()
+
+// A field that select adds to the data is in the type of data().
+const numbered = queryOptions({
+  ...list,
+  select: (todos) =>
+    todos.map((todo, index) => ({ ...todo, number: index + 1 })),
+})
+
+expectTypeOf(injectQuery(() => numbered).data()?.[0].number).toEqualTypeOf<
+  number | undefined
+>()
+
+// So does one whose queryFn reads its context, with a select typed apart
+// beside another option's inline function.
+const countOpen = (todos: Todo[]) => todos.filter((todo) => !todo.done).length
+const counted = queryOptions({
+  queryKey: ['todos', 'list'] as const,
+  queryFn: ({ queryKey }) => http.get<Todo[]>(`/api/${queryKey.join('/')}`),
+  select: countOpen,
+  enabled: ({ state }) => state.status !== 'error',
+})
+
+expectTypeOf(injectQuery(() => counted).data()).toEqualTypeOf<
+  number | undefined
+>()
+
+// A select changed for one component replaces the definition's, and one set to
+// undefined leaves the query's data.
+expectTypeOf(
+  injectQuery(() => ({
+    ...openCount,
+    select: (todos: Todo[]) => todos.at(0)?.title,
+  })).data(),
+).toEqualTypeOf<string | undefined>()
+expectTypeOf(
+  injectQuery(() => ({ ...openCount, select: undefined })).data(),
+).toEqualTypeOf<Todo[] | undefined>()
+
+// A method with its return type written out names what select gives third.
+const countQuery = (): QueryOptions<
+  Todo[],
+  Error,
+  number,
+  DataTag<QueryKey, Todo[]>
+> => openCount
+
+expectTypeOf(injectQuery(() => countQuery()).data()).toEqualTypeOf<
+  number | undefined
+>()
+
 // initialData
 
 // A definition whose seed is always there says so in its type, and the query
@@ -162,9 +274,26 @@ const seededList = queryOptions({
 })
 
 expectTypeOf(seededList).toEqualTypeOf<
-  DefinedInitialDataOptions<Todo[], Error, DataTag<string[], Todo[]>>
+  DefinedInitialDataOptions<Todo[], Error, Todo[], DataTag<string[], Todo[]>>
 >()
 expectTypeOf(injectQuery(() => seededList).data()).toEqualTypeOf<Todo[]>()
+
+// With a select, the seed stays, and data() always has what select gives. The
+// key still carries the query's data.
+const seededCount = queryOptions({ ...seededList, select: countOpen })
+const seededNumbered = queryOptions({
+  ...seededList,
+  select: (todos) =>
+    todos.map((todo, index) => ({ ...todo, number: index + 1 })),
+})
+
+expectTypeOf(injectQuery(() => seededCount).data()).toEqualTypeOf<number>()
+expectTypeOf(client.getQueryData(seededCount.queryKey)).toEqualTypeOf<
+  Todo[] | undefined
+>()
+expectTypeOf(
+  injectQuery(() => seededNumbered).data()[0].number,
+).toEqualTypeOf<number>()
 
 // It keeps an error type written out, and so does the query made of it.
 const seededWithError = queryOptions<Todo[], HttpErrorResponse>({
@@ -230,10 +359,15 @@ queryOptions({
 const savedList = (): DefinedInitialDataOptions<
   Todo[],
   Error,
+  Todo[],
   DataTag<QueryKey, Todo[]>
 > => seededList
-const anyList = (): QueryOptions<Todo[], Error, DataTag<QueryKey, Todo[]>> =>
-  seededList
+const anyList = (): QueryOptions<
+  Todo[],
+  Error,
+  Todo[],
+  DataTag<QueryKey, Todo[]>
+> => seededList
 
 expectTypeOf(injectQuery(() => savedList()).data()).toEqualTypeOf<Todo[]>()
 expectTypeOf(injectQuery(() => anyList()).data()).toEqualTypeOf<
@@ -242,8 +376,6 @@ expectTypeOf(injectQuery(() => anyList()).data()).toEqualTypeOf<
 
 // It goes wherever a definition does. injectQueries gives one result type
 // for all its queries, data that may be undefined.
-declare const client: QueryClient
-
 expectTypeOf(client.query(seededList)).resolves.toEqualTypeOf<Todo[]>()
 
 const both = injectQueries(() => ({ queries: [seededList, list] }))
@@ -486,8 +618,8 @@ queryOptions({
 // An app's own function typed with QueryOptions takes a function typed with
 // the data beside such a query function too.
 const withRetry = <TData, TQueryKey extends QueryKey>(
-  options: QueryOptions<TData, Error, TQueryKey>,
-): QueryOptions<TData, Error, TQueryKey> => ({ ...options, retry: 1 })
+  options: QueryOptions<TData, Error, TData, TQueryKey>,
+): QueryOptions<TData, Error, TData, TQueryKey> => ({ ...options, retry: 1 })
 const retriedTodo = withRetry({
   queryKey: ['todo', id],
   queryFn: ({ queryKey }) => http.get<Todo>(`/api/todos/${queryKey[1]}`),

@@ -446,6 +446,146 @@ const mistyped = injectQuery(() => ({
 // the check leaves undefined out.
 expectTypeOf(mistyped.data()).exclude<undefined>().toEqualTypeOf<Todo[]>()
 
+// select
+
+// It gets the data of queryFn, and data() has the type of what it gives. So
+// has the data that refetch() resolves with.
+const openCount = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos) => {
+    expectTypeOf(todos).toEqualTypeOf<Todo[]>()
+
+    return todos.filter((todo) => !todo.done).length
+  },
+}))
+
+expectTypeOf(openCount.data()).toEqualTypeOf<number | undefined>()
+expectTypeOf(openCount.refetch).returns.resolves.toEqualTypeOf<{
+  data: number | undefined
+  error: Error | null
+}>()
+
+// With a seed that's always there, data() has no undefined in its type, unless
+// select gives it.
+const seededCount = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  initialData: savedTodos,
+  select: (todos) => todos.length,
+}))
+
+expectTypeOf(seededCount.data()).toEqualTypeOf<number>()
+
+const seededTodo = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  initialData: savedTodos,
+  select: (todos) => todos.find((todo) => todo.id === id),
+}))
+
+expectTypeOf(seededTodo.data()).toEqualTypeOf<Todo | undefined>()
+
+// A field that it adds to the data is in the type of data(), with a seed and
+// without one.
+const numbered = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos) =>
+    todos.map((todo, index) => ({ ...todo, number: index + 1 })),
+}))
+const seededNumbered = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  initialData: savedTodos,
+  select: (todos) =>
+    todos.map((todo, index) => ({ ...todo, number: index + 1 })),
+}))
+
+expectTypeOf(numbered.data()?.[0].number).toEqualTypeOf<number | undefined>()
+expectTypeOf(seededNumbered.data()[0].number).toEqualTypeOf<number>()
+
+// One written apart fits too, also beside a queryFn that reads its context
+// and another option's inline function.
+const countOpen = (todos: Todo[]) => todos.filter((todo) => !todo.done).length
+const counted = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: ({ signal }) =>
+    fetch('/api/todos', { signal }).then(
+      (response) => response.json() as Promise<Todo[]>,
+    ),
+  select: countOpen,
+  enabled: ({ state }) => state.status !== 'error',
+}))
+
+expectTypeOf(counted.data()).toEqualTypeOf<number | undefined>()
+
+// The other options go by the query's data, not by what select gives.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos) => todos.length,
+  placeholderData: savedTodos,
+  structuralSharing: (oldData, newData) => {
+    expectTypeOf(oldData).toEqualTypeOf<Todo[] | undefined>()
+    expectTypeOf(newData).toEqualTypeOf<Todo[]>()
+
+    return newData
+  },
+  refetchInterval: ({ state }) => {
+    expectTypeOf(state.data).toEqualTypeOf<Todo[] | undefined>()
+
+    return state.data?.length ? false : 5_000
+  },
+}))
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos: Todo[]) => todos.length,
+  // @ts-expect-error -- a placeholder is todos, not a count
+  placeholderData: 0,
+}))
+
+// One written for other data is an error at the option, not at queryFn.
+injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  // @ts-expect-error -- gets todos, not a ticket
+  select: (ticket: Ticket) => ticket.status,
+}))
+
+// The third type argument is the type of what select gives.
+const typedCount = injectQuery<Todo[], HttpErrorResponse, number>(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (todos) => todos.length,
+}))
+
+expectTypeOf(typedCount.data()).toEqualTypeOf<number | undefined>()
+expectTypeOf(typedCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
+
+// A result declared with a type that the query doesn't give is an error, with
+// a select or without.
+showAny(
+  // @ts-expect-error -- queryFn gives tickets
+  injectQuery(() => ({
+    queryKey: ['tickets'],
+    queryFn: () => http.get<Ticket[]>('/api/tickets'),
+  })),
+)
+showSaved(
+  // @ts-expect-error -- queryFn gives tickets
+  injectQuery(() => ({
+    queryKey: ['tickets'],
+    queryFn: () => http.get<Ticket[]>('/api/tickets'),
+    initialData: [],
+  })),
+)
+showAny(
+  // @ts-expect-error -- select gives a number
+  injectQuery(() => ({ ...todosQuery, select: countOpen })),
+)
+
 // queryFn's context
 
 // The query function gets the key with the type queryKey has, and a signal,

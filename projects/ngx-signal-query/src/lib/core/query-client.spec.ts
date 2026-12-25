@@ -46,6 +46,7 @@ import type { MutationCacheNotifyEvent } from './mutation-cache'
 import { provideQueryClient } from './provider'
 import type { QueryCacheNotifyEvent } from './query-cache'
 import { QueryClient } from './query-client'
+import { queryOptions } from './query-options'
 import type {
   InfiniteQueryFunctionContext,
   QueryFunctionContext,
@@ -1244,6 +1245,148 @@ describe('QueryClient', () => {
       expect(client.getQueryData(['todos'])).toBeUndefined()
     })
 
+    describe('with a select', () => {
+      it('resolves with what it makes of the data, which the cache keeps as it is', fakeAsync(() => {
+        const result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn: () => of(['a', 'b']),
+            select: (todos) => todos.length,
+          }),
+        )
+
+        flushMicrotasks()
+
+        expect(result.value).toBe(2)
+        expect(client.getQueryData(['todos'])).toEqual(['a', 'b'])
+      }))
+
+      it('resolves with what it makes of data that is still fresh, without a request', fakeAsync(() => {
+        const queryFn = jasmine
+          .createSpy<() => Observable<string[]>>('queryFn')
+          .and.returnValue(of([]))
+
+        client.setQueryData(['todos'], ['a', 'b'])
+
+        const result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn,
+            staleTime: Infinity,
+            select: (todos) => todos.length,
+          }),
+        )
+
+        flushMicrotasks()
+
+        expect(result.value).toBe(2)
+        expect(queryFn).not.toHaveBeenCalled()
+      }))
+
+      it('gives each call that shares a request what its own select makes of the data', fakeAsync(() => {
+        const response = new Subject<string[]>()
+        const queryFn = jasmine
+          .createSpy<() => Observable<string[]>>('queryFn')
+          .and.returnValue(response)
+        const todos = { queryKey: ['todos'], queryFn }
+        const list = settled(client.query(todos))
+        const total = settled(
+          client.query({ ...todos, select: (titles) => titles.length }),
+        )
+        const first = settled(
+          client.query({ ...todos, select: (titles) => titles[0] }),
+        )
+
+        response.next(['a', 'b'])
+        response.complete()
+        flushMicrotasks()
+
+        expect(queryFn).toHaveBeenCalledTimes(1)
+        expect(list.value).toEqual(['a', 'b'])
+        expect(total.value).toBe(2)
+        expect(first.value).toBe('a')
+      }))
+
+      it('rejects with what it throws, and the query has its data', fakeAsync(() => {
+        const result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn: () => of(['a', 'b']),
+            select: () => {
+              throw new Error('no todo')
+            },
+          }),
+        )
+
+        flushMicrotasks()
+
+        expect(result.error).toEqual(new Error('no todo'))
+        expect(client.getQueryState(['todos'])).toEqual(
+          jasmine.objectContaining({ status: 'success', data: ['a', 'b'] }),
+        )
+      }))
+
+      it('rejects, rather than throwing, when it throws on data that is still fresh', fakeAsync(() => {
+        client.setQueryData(['todos'], ['a', 'b'])
+
+        const result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn: () => of(['c']),
+            staleTime: Infinity,
+            select: () => {
+              throw new Error('no todo')
+            },
+          }),
+        )
+
+        flushMicrotasks()
+
+        expect(result.error).toEqual(new Error('no todo'))
+      }))
+
+      it('surfaces what it throws as an unhandled rejection when nobody waits for it, since it shows nowhere else', fakeAsync(() => {
+        client.query({
+          queryKey: ['todos'],
+          queryFn: () => of(['a', 'b']),
+          select: () => {
+            throw new Error('no todo')
+          },
+        })
+
+        // fakeAsync rethrows an unhandled rejection when microtasks run.
+        expect(() => flushMicrotasks()).toThrowError(/no todo/)
+      }))
+
+      it("rejects with the error of a failed fetch, and doesn't run it", fakeAsync(() => {
+        const select = jasmine.createSpy<(todos: string[]) => number>('select')
+        const result = settled(
+          client.query({
+            queryKey: ['todos'],
+            queryFn: () => throwError(() => new Error('down')),
+            select,
+          }),
+        )
+
+        flushMicrotasks()
+
+        expect(result.error).toEqual(new Error('down'))
+        expect(select).not.toHaveBeenCalled()
+      }))
+
+      it("doesn't surface a failed fetch nobody waits for as an unhandled rejection", fakeAsync(() => {
+        client.query({
+          queryKey: ['todos'],
+          queryFn: () => throwError(() => new Error('down')),
+          select: (todos: string[]) => todos.length,
+        })
+
+        // fakeAsync rethrows an unhandled rejection when microtasks run.
+        expect(() => flushMicrotasks()).not.toThrow()
+        expect(client.getQueryState(['todos'])?.status).toBe('error')
+      }))
+    })
+
     // As for a component showing the key: initialData seeds a key with no
     // data, and staleTime decides whether the seed is fetched over.
     describe('with initialData', () => {
@@ -1672,6 +1815,26 @@ describe('QueryClient', () => {
       fixture.destroy()
     }))
 
+    it('resolves with what select makes of the pages, which the cache keeps', fakeAsync(() => {
+      const api = server()
+      const result = settled(
+        client.infiniteQuery({
+          ...listOptions(api, {
+            select: ({ pages }) => pages.flatMap((page) => page.items),
+          }),
+          pages: 2,
+        }),
+      )
+
+      flushMicrotasks()
+
+      expect(result.value).toEqual([...api.page(0).items, ...api.page(2).items])
+      expect(client.getQueryData(['list'])).toEqual({
+        pages: [api.page(0), api.page(2)],
+        pageParams: [0, 2],
+      })
+    }))
+
     // As for query(): initialData seeds a key with no data, and staleTime
     // decides whether the seed is fetched over.
     describe('with initialData', () => {
@@ -1716,6 +1879,21 @@ describe('QueryClient', () => {
   })
 
   describe('fetchQuery', () => {
+    it('resolves with the data itself, also with the options of a definition that has a select', fakeAsync(() => {
+      const count = queryOptions({
+        queryKey: ['todos'],
+        queryFn: () => of(['a', 'b']),
+        select: (todos) => todos.length,
+      })
+      const result = settled(
+        client.fetchQuery(count.queryKey, count.queryFn, count),
+      )
+
+      flushMicrotasks()
+
+      expect(result.value).toEqual(['a', 'b'])
+    }))
+
     it('populates the cache from the queryFn', () => {
       client.fetchQuery(['n'], () => of(10))
       expect(client.getQueryData(['n'])).toBe(10)

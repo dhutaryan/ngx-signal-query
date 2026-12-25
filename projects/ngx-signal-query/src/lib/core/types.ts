@@ -369,6 +369,29 @@ export type InvalidateQueryFilters = QueryFilters & {
 export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
 
 /**
+ * `TOptions` without a `select`, for the signatures that a call without one
+ * takes: the type of their result comes from the query function alone, so
+ * declaring the result with another type is an error.
+ *
+ * No function has a `noSelect` field, so a `select` fits only the signatures
+ * made for it. Otherwise one that adds a field to the data would fit here
+ * too, and the field would be missing from the type of the result. The two
+ * usual ways don't work:
+ * - `Omit` doesn't turn a `select` away: an options function may return more
+ *   fields than the type names.
+ * - `select?: undefined` does, but it drops the function's type, which
+ *   TypeScript still needs, as it types the callbacks by the first signature
+ *   it tries. An inline `select` in a list of `injectQueries` would have a
+ *   parameter with no type, and one made in place, such as
+ *   `select: pluck('title')`, wouldn't compile.
+ *
+ * @internal
+ */
+export type WithoutSelect<TOptions> = TOptions & {
+  select?: { noSelect: true }
+}
+
+/**
  * Computes placeholder data from the query that the component showed before:
  * the last one with data that it left, such as the previous page. It gets that
  * query's data, and the query as the component left it (see
@@ -618,8 +641,9 @@ export type MutationMeta = Register extends {
 
 /** Configuration for a query, passed to {@link injectQuery} / {@link queryOptions}. */
 export type QueryOptions<
-  TData = unknown,
+  TQueryFnData = unknown,
   TError = DefaultError,
+  TData = TQueryFnData,
   TQueryKey extends QueryKey = QueryKey,
 > = {
   /** Unique cache key for this query. See {@link QueryKey}. */
@@ -638,7 +662,20 @@ export type QueryOptions<
    * neither keeps the app busy nor runs change detection. Its data comes back
    * into the zone when the fetch was asked for from there.
    */
-  queryFn: QueryFunction<TData, TQueryKey>
+  queryFn: QueryFunction<TQueryFnData, TQueryKey>
+  /**
+   * Makes what `data()` shows, or what {@link QueryClient.query} resolves
+   * with, out of the query's data, such as a part of it, a count, or the rows
+   * that pass a filter. The cache keeps the query's data as it is.
+   *
+   * In a component it runs again when the data, the function or a signal that
+   * the function reads changes. `data()` keeps the parts of what it gives that
+   * didn't change, as the query does with its data, unless
+   * `structuralSharing` is `false`. When it throws, that's an error of this
+   * component alone: `error()` holds what it threw, and `data()` keeps the
+   * value it showed for this query's data, if any.
+   */
+  select?: (data: InferLast<TQueryFnData>) => TData
   /**
    * How long fetched data stays fresh before refetching, in ms. Default `0`.
    * With `'static'`, nothing refetches the data that the query holds on its
@@ -649,7 +686,7 @@ export type QueryOptions<
    * fresh, such as an order that's closed and won't change. See
    * {@link StaleTimeValue}.
    */
-  staleTime?: StaleTimeValue<TData, TError, TQueryKey>
+  staleTime?: StaleTimeValue<TQueryFnData, TError, TQueryKey>
   /**
    * How long the query stays in the cache once nothing uses it (no component
    * shows it, no fetch of it is in flight), in ms. Default 5 minutes.
@@ -678,7 +715,7 @@ export type QueryOptions<
    * polling starts once the browser takes over. See
    * {@link RefetchIntervalValue}.
    */
-  refetchInterval?: RefetchIntervalValue<TData, TError, TQueryKey>
+  refetchInterval?: RefetchIntervalValue<TQueryFnData, TError, TQueryKey>
   /**
    * Whether the query keeps polling while the page is hidden: the user is on
    * another tab, or the window is minimized. Default `false`: no poll goes out
@@ -697,7 +734,7 @@ export type QueryOptions<
    * refetch by its own state, such as a failure that stays until the user
    * retries. See {@link RefetchOnValue}.
    */
-  refetchOnWindowFocus?: RefetchOnValue<TData, TError, TQueryKey>
+  refetchOnWindowFocus?: RefetchOnValue<TQueryFnData, TError, TQueryKey>
   /**
    * Whether the query refetches when the network comes back (the browser's
    * `online` event): `true` refetches stale data (see `staleTime`), so a
@@ -705,7 +742,7 @@ export type QueryOptions<
    * data too, `false` never. Default `true`. A function gets the query as it is
    * when the network comes back. See {@link RefetchOnValue}.
    */
-  refetchOnReconnect?: RefetchOnValue<TData, TError, TQueryKey>
+  refetchOnReconnect?: RefetchOnValue<TQueryFnData, TError, TQueryKey>
   /**
    * Whether a component that starts showing the query refetches the data it
    * holds: `true` refetches stale data (see `staleTime`), `'always'` fresh
@@ -715,7 +752,7 @@ export type QueryOptions<
    * options turn `enabled` on, stale data is refetched whatever this says. A
    * function is asked when the component starts. See {@link RefetchOnValue}.
    */
-  refetchOnMount?: RefetchOnValue<TData, TError, TQueryKey>
+  refetchOnMount?: RefetchOnValue<TQueryFnData, TError, TQueryKey>
   /**
    * Whether a component that starts showing the query fetches it again if it
    * failed with no data: `true` does, and shows the loading state, or
@@ -725,7 +762,7 @@ export type QueryOptions<
    * `refetchOnMount` instead. A function is asked when the component starts.
    * See {@link QueryBooleanOption}.
    */
-  retryOnMount?: QueryBooleanOption<TData, TError, TQueryKey>
+  retryOnMount?: QueryBooleanOption<TQueryFnData, TError, TQueryKey>
   /**
    * Seed data to render immediately (treated as already-resolved). It seeds a
    * query that has no data yet: a new one, or one whose fetch failed before it
@@ -734,7 +771,7 @@ export type QueryOptions<
    * {@link QueryClient.infiniteQuery} seed it too, before `staleTime` decides
    * whether to fetch, so a fresh seed resolves with no request.
    */
-  initialData?: TData | (() => TData | undefined)
+  initialData?: TQueryFnData | (() => TQueryFnData | undefined)
   /**
    * Data shown while the query is `'pending'` with no data yet, either a value
    * or a function of the previous query and its data (see
@@ -745,9 +782,9 @@ export type QueryOptions<
    * not a wider `data()`.
    */
   placeholderData?:
-    | NoInfer<TData>
+    | NoInfer<TQueryFnData>
     | PlaceholderDataFunction<
-        NoInfer<TData>,
+        NoInfer<TQueryFnData>,
         NoInfer<TError>,
         NoInfer<TQueryKey>
       >
@@ -761,10 +798,10 @@ export type QueryOptions<
    * Whether new data keeps the parts of the cached data that didn't change,
    * so `data()` keeps its reference when a refetch brings the same data.
    * Default `true`; turn it off for large responses refetched often. A
-   * function merges data of the query's data type. See
-   * {@link StructuralSharingValue}.
+   * function merges the query's data only: what `select` gives is compared as
+   * with `true`. See {@link StructuralSharingValue}.
    */
-  structuralSharing?: StructuralSharingValue<NoInfer<TData>>
+  structuralSharing?: StructuralSharingValue<NoInfer<TQueryFnData>>
   /**
    * Whether the query fetches on its own: when a component starts showing
    * it, on a key switch, on an invalidation or `refetchQueries()`, on focus
@@ -775,7 +812,7 @@ export type QueryOptions<
    * a failure that stays until the user retries. Its answer turning `true`
    * fetches nothing by itself. See {@link QueryBooleanOption}.
    */
-  enabled?: QueryBooleanOption<TData, TError, TQueryKey>
+  enabled?: QueryBooleanOption<TQueryFnData, TError, TQueryKey>
   /**
    * What the app's cache callbacks need to know about the query, such as the
    * message to show when it fails (see {@link withQueryCache}). The library
@@ -794,24 +831,29 @@ export type QueryOptions<
  * {@link DefinedQueryResult} for it, and a {@link queryOptions} definition
  * keeps this type. Write it as the return type of a method that returns such
  * a definition, with a key type that carries the data type, such as
- * `DefinedInitialDataOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>`:
+ * `DefinedInitialDataOptions<Todo[], DefaultError, Todo[], DataTag<QueryKey, Todo[]>>`:
  * with `QueryOptions` there, the seed drops out of the type, and `data()` may
  * be `undefined` again; with no {@link DataTag}, the key carries no data type.
  *
- * @typeParam TData - Type of the data resolved by `queryFn`.
+ * @typeParam TQueryFnData - Type of the data resolved by `queryFn`.
  * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives: the data of `queryFn`
+ *   without one.
  * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
  *   with.
  */
 export type DefinedInitialDataOptions<
-  TData = unknown,
+  TQueryFnData = unknown,
   TError = DefaultError,
+  TData = TQueryFnData,
   TQueryKey extends QueryKey = QueryKey,
-> = QueryOptions<TData, TError, TQueryKey> & {
+> = QueryOptions<TQueryFnData, TError, TData, TQueryKey> & {
   // A seed that may be undefined, a value or what a function returns, doesn't
-  // fit. Without Exclude it would: TData would take undefined in from the
-  // seed itself.
-  initialData: Exclude<TData, undefined> | (() => Exclude<TData, undefined>)
+  // fit. Without Exclude it would: TQueryFnData would take undefined in from
+  // the seed itself.
+  initialData:
+    | Exclude<TQueryFnData, undefined>
+    | (() => Exclude<TQueryFnData, undefined>)
 }
 
 /**
@@ -826,7 +868,7 @@ export type DefaultedQueryOptions<
   TData,
   TError = DefaultError,
   TQueryFnData = TData,
-> = Omit<QueryOptions<TData, TError>, 'queryFn'> & {
+> = Omit<QueryOptions<TData, TError>, 'queryFn' | 'select'> & {
   queryFn: QueryFunction<TQueryFnData>
   staleTime: StaleTimeValue<TData, TError>
   gcTime: number
@@ -870,8 +912,9 @@ export type RefetchOptions = {
 /** Reactive result returned by {@link injectQuery}; every field is a signal. */
 export type QueryResult<TData = unknown, TError = DefaultError> = {
   /**
-   * Last resolved data, or `undefined` before the first success. It keeps its
-   * reference while refetches bring the same data (see `structuralSharing`).
+   * Last resolved data, or what `select` makes of it, or `undefined` before
+   * the first success. It keeps its reference while refetches bring the same
+   * data (see `structuralSharing`).
    */
   data: Signal<TData | undefined>
   /**
@@ -889,14 +932,15 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
   /**
    * The error the last fetch failed with, or `null`. It's cleared while a
    * query with no data is tried again, and kept while one with data
-   * refetches.
+   * refetches. While `select` throws on the data, it's what `select` threw.
    */
   error: Signal<TError | null>
   /**
    * When a fetch of the query last failed, whoever made it, as a timestamp in
    * ms: once the fetch gave up, after its retries, not at each failed
    * attempt. `0` while none has. A fetch that succeeds later leaves it as it
-   * is, and so does one that is cancelled.
+   * is, and so does one that is cancelled. While `error()` is what `select`
+   * threw, it's when `select` threw it.
    */
   errorUpdatedAt: Signal<number>
   /**
@@ -944,7 +988,8 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
    * stays `true` while the query is fetched again, until a fetch succeeds.
    * For an infinite query, it goes by the latest fetch, as
    * `isFetchNextPageError()` does: it's `false` while that fetch, in flight
-   * or failed, is one of the next or previous page.
+   * or failed, is one of the next or previous page. What `select` threw
+   * counts here even then, unless the page's fetch failed too.
    */
   isRefetchError: Signal<boolean>
   /** Whether `data` is placeholder data (see `placeholderData`), not cached data. */
@@ -1027,9 +1072,11 @@ export type DefinedQueryResult<TData = unknown, TError = DefaultError> = Omit<
   'data'
 > & {
   /**
-   * The query's data from the first read on: the data the query holds, or the
-   * seed whenever it holds none. It keeps its reference while refetches bring
-   * the same data (see `structuralSharing`).
+   * The query's data, or what `select` makes of it, from the first read on:
+   * the data the query holds, or the seed whenever it holds none. It keeps its
+   * reference while refetches bring the same data (see `structuralSharing`).
+   * A `select` that throws before it has given a value leaves it `undefined`,
+   * whatever the type says.
    */
   data: Signal<TData>
 }
@@ -1043,10 +1090,11 @@ export type DefinedQueryResult<TData = unknown, TError = DefaultError> = Omit<
 export type InfiniteQueryOptions<
   TPage = unknown,
   TError = DefaultError,
+  TData = InfiniteData<TPage>,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 > = Omit<
-  QueryOptions<InfiniteData<TPage, TPageParam>, TError, TQueryKey>,
+  QueryOptions<InfiniteData<TPage, TPageParam>, TError, TData, TQueryKey>,
   'queryFn'
 > &
   InfinitePageOptions<TPage, TPageParam> & {
@@ -1071,6 +1119,7 @@ export type InfiniteQueryOptions<
  *
  * @typeParam TPage - Type of one page, as `queryFn` resolves it.
  * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives: the pages without one.
  * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
  *   with.
  * @typeParam TPageParam - Type of the param each page is fetched with.
@@ -1078,9 +1127,10 @@ export type InfiniteQueryOptions<
 export type DefinedInitialDataInfiniteOptions<
   TPage,
   TError = DefaultError,
+  TData = InfiniteData<TPage>,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
-> = InfiniteQueryOptions<TPage, TError, TQueryKey, TPageParam> & {
+> = InfiniteQueryOptions<TPage, TError, TData, TQueryKey, TPageParam> & {
   initialData:
     | InfiniteData<TPage, TPageParam>
     | (() => InfiniteData<TPage, TPageParam>)
@@ -1088,14 +1138,14 @@ export type DefinedInitialDataInfiniteOptions<
 
 /**
  * Reactive result returned by {@link injectInfiniteQuery}: a query's result
- * (see {@link QueryResult}), whose data is the pages, and what fetches the
- * pages around them. Every field but the functions is a signal.
+ * (see {@link QueryResult}), whose data is the pages, or what `select` makes of
+ * them, and what fetches the pages around them. Every field but the functions
+ * is a signal.
  */
 export type InfiniteQueryResult<
-  TPage = unknown,
+  TData = InfiniteData<unknown>,
   TError = DefaultError,
-  TPageParam = unknown,
-> = QueryResult<InfiniteData<TPage, TPageParam>, TError> & {
+> = QueryResult<TData, TError> & {
   /**
    * Fetches the page after the last one, with the param `getNextPageParam`
    * gives, and adds it to the pages. A fetch of the query already in flight
@@ -1109,7 +1159,7 @@ export type InfiniteQueryResult<
    * like `refetch()` does.
    */
   fetchNextPage: (options?: Pick<RefetchOptions, 'throwOnError'>) => Promise<{
-    data: InfiniteData<TPage, TPageParam> | undefined
+    data: TData | undefined
     error: TError | null
   }>
   /**
@@ -1120,7 +1170,7 @@ export type InfiniteQueryResult<
   fetchPreviousPage: (
     options?: Pick<RefetchOptions, 'throwOnError'>,
   ) => Promise<{
-    data: InfiniteData<TPage, TPageParam> | undefined
+    data: TData | undefined
     error: TError | null
   }>
   /**
@@ -1164,15 +1214,16 @@ export type InfiniteQueryResult<
 // Omit, like DefinedQueryResult: an intersection would give data() the type
 // TData | undefined.
 export type DefinedInfiniteQueryResult<
-  TPage = unknown,
+  TData = InfiniteData<unknown>,
   TError = DefaultError,
-  TPageParam = unknown,
-> = Omit<InfiniteQueryResult<TPage, TError, TPageParam>, 'data'> & {
+> = Omit<InfiniteQueryResult<TData, TError>, 'data'> & {
   /**
-   * The pages and their params from the first read on: those the query holds,
-   * or the seed whenever it holds none.
+   * The pages and their params, or what `select` makes of them, from the first
+   * read on: those the query holds, or the seed whenever it holds none. A
+   * `select` that throws before it has given a value leaves it `undefined`,
+   * whatever the type says.
    */
-  data: Signal<InfiniteData<TPage, TPageParam>>
+  data: Signal<TData>
 }
 
 /** Default query options applied to every query unless overridden per-query. */

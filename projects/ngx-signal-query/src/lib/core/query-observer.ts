@@ -22,6 +22,7 @@ import {
   type Query,
   type QuerySubscriber,
 } from './query'
+import { type ResultState, applySelect } from './select'
 import type {
   DefaultError,
   DefaultedQueryOptions,
@@ -33,22 +34,26 @@ import type {
   QueryResult,
   QuerySnapshot,
   QueryState,
-  QueryStatus,
 } from './types'
 import { hashKey, isValidTimeout } from './utils'
 
 /**
  * The options an observer is created with: a query's options whose queryFn
  * gives TQueryFnData, which is the data itself for a plain query and one
- * page for an infinite query. The layer that creates the observer may add
- * fields of its own, like an infinite query's page options.
+ * page for an infinite query, and whose select, if there is one, gives
+ * TSelected. The layer that creates the observer may add fields of its own,
+ * like an infinite query's page options.
  *
  * @internal
  */
-export type ObserverOptions<TData, TError, TQueryFnData> = Omit<
-  QueryOptions<TData, TError>,
-  'queryFn'
-> & { queryFn: QueryFunction<TQueryFnData> }
+export type ObserverOptions<
+  TData,
+  TError,
+  TQueryFnData,
+  TSelected = TData,
+> = Omit<QueryOptions<TData, TError, TSelected>, 'queryFn'> & {
+  queryFn: QueryFunction<TQueryFnData>
+}
 
 /**
  * An observer's options with the client's defaults filled in.
@@ -89,7 +94,8 @@ export type FetchArgsBuilder<TOptions, TData, TError, TQueryFnData> = (
 
 /**
  * One observed query: its reactive {@link QueryResult} and a `destroy()` that
- * ends the observation (unregisters from the query, stops polling). For a
+ * ends the observation (unregisters from the query, stops polling). The data
+ * of the result is what select gives, or the query's data without one. For a
  * layer built on the observer, such as an infinite query's: the state of the
  * observed query, its options, and `asObserver`, which runs `act` on its
  * behalf with the live options (see createQueryObserver).
@@ -100,9 +106,10 @@ export interface QueryObserver<
   TData,
   TError = DefaultError,
   TQueryFnData = TData,
-  TOptions = ObserverOptions<TData, TError, TQueryFnData>,
+  TSelected = TData,
+  TOptions = ObserverOptions<TData, TError, TQueryFnData, TSelected>,
 > {
-  result: QueryResult<TData, TError>
+  result: QueryResult<TData | TSelected, TError>
   destroy: () => void
   state: Signal<Readonly<QueryState<TData, TError>>>
   /**
@@ -158,14 +165,15 @@ export function createQueryObserver<
   TData,
   TError = DefaultError,
   TQueryFnData = TData,
-  TOptions extends ObserverOptions<TData, TError, TQueryFnData> =
-    ObserverOptions<TData, TError, TQueryFnData>,
+  TSelected = TData,
+  TOptions extends ObserverOptions<TData, TError, TQueryFnData, TSelected> =
+    ObserverOptions<TData, TError, TQueryFnData, TSelected>,
 >(
   optionsFn: () => TOptions,
   injector: Injector,
   fetchArgs: FetchArgsBuilder<TOptions, TData, TError, TQueryFnData>,
   liveOptionsFn?: () => TOptions | null,
-): QueryObserver<TData, TError, TQueryFnData, TOptions> {
+): QueryObserver<TData, TError, TQueryFnData, TSelected, TOptions> {
   const client = injector.get(QueryClient)
   const cache = client.getQueryCache()
 
@@ -315,6 +323,11 @@ export function createQueryObserver<
   // query afterwards: the function gets the data that was on screen.
   const lastQuery = signal<QuerySnapshot<TData, TError> | undefined>(undefined)
 
+  // Whether the options have a select, as the key effect last saw them; true
+  // until it first runs. For error(), which without a select mustn't depend on
+  // the options, so that they may read it (see applySelect).
+  const hasSelect = signal(true)
+
   // Switches the observer to q, first keeping the query that it leaves for the
   // placeholderData function, if that query has data. q comes from resolve(),
   // which has just turned the observer to it, so `since` is q's.
@@ -331,11 +344,12 @@ export function createQueryObserver<
   }
 
   // Key effect: moves the observer to the query of the key that the options
-  // give.
+  // give, and notes whether they have a select.
   track(() => {
-    const key = defaultedOptions().queryKey
+    const { queryKey, select } = defaultedOptions()
 
-    switchTo(untracked(() => resolve(key)))
+    hasSelect.set(select !== undefined)
+    switchTo(untracked(() => resolve(queryKey)))
   })
 
   // The query cached under the key right now, read reactively: undefined once
@@ -503,6 +517,7 @@ export function createQueryObserver<
     TData,
     TError,
     TQueryFnData,
+    TSelected,
     TOptions
   >['asObserver'] = (act) =>
     untracked(() => {
@@ -750,11 +765,7 @@ export function createQueryObserver<
   // placeholderData as already-successful data. Purely presentational — the
   // cache entry stays 'pending' and the fetch proceeds, so isFetching keeps
   // reporting the real request and the placeholder is dropped on resolve.
-  const resolved = computed<{
-    data: TData | undefined
-    status: QueryStatus
-    isPlaceholderData: boolean
-  }>(() => {
+  const resolved = computed<ResultState<TData, TError>>(() => {
     const state = query().state()
     const { placeholderData } = defaultedOptions()
 
@@ -780,15 +791,26 @@ export function createQueryObserver<
     return { data: state.data, status: state.status, isPlaceholderData: false }
   })
 
-  const result: QueryResult<TData, TError> = {
-    data: computed(() => resolved().data),
+  // Select layer: what the component's select makes of that. Like the
+  // placeholder layer, it goes by defaultedOptions, not by live: the options
+  // function of an injectQueries list may read the list's own results, and
+  // reading live here would make that a cycle.
+  const { resultState, resultError } = applySelect(
+    defaultedOptions,
+    query,
+    resolved,
+    hasSelect,
+  )
+
+  const result: QueryResult<TData | TSelected, TError> = {
+    data: computed(() => resultState().data),
     // Read from the query, unlike data(): a placeholder isn't the query's data
     // and has no time, so this stays 0 while one shows. The query stamps
     // dataUpdatedAt only along with data, so it's 0 while there's none.
     dataUpdatedAt: computed(() => query().state().dataUpdatedAt),
-    status: computed(() => resolved().status),
-    error: computed(() => query().state().error),
-    errorUpdatedAt: computed(() => query().state().errorUpdatedAt),
+    status: computed(() => resultState().status),
+    error: computed(() => resultError().error),
+    errorUpdatedAt: computed(() => resultError().errorUpdatedAt),
     errorUpdateCount: computed(() => query().state().errorUpdateCount),
     isFetching: computed(() => query().state().fetchStatus === 'fetching'),
     fetchStatus: computed(() => query().state().fetchStatus),
@@ -798,27 +820,29 @@ export function createQueryObserver<
     isLoading: computed(
       () =>
         query().state().fetchStatus === 'fetching' &&
-        resolved().status === 'pending',
+        resultState().status === 'pending',
     ),
     // A fetch in flight with data to show, a placeholder included: the
     // fetches that isLoading leaves out.
     isRefetching: computed(
       () =>
         query().state().fetchStatus === 'fetching' &&
-        resolved().status !== 'pending',
+        resultState().status !== 'pending',
     ),
-    isPending: computed(() => resolved().status === 'pending'),
-    isSuccess: computed(() => resolved().status === 'success'),
-    isError: computed(() => resolved().status === 'error'),
+    isPending: computed(() => resultState().status === 'pending'),
+    isSuccess: computed(() => resultState().status === 'success'),
+    isError: computed(() => resultState().status === 'error'),
     // A placeholder shows only while the query is 'pending', so in 'error'
-    // resolved() holds the query's own data.
+    // resultState() holds the query's own data, or what select gave for it.
     isLoadingError: computed(
-      () => resolved().status === 'error' && resolved().data === undefined,
+      () =>
+        resultState().status === 'error' && resultState().data === undefined,
     ),
     isRefetchError: computed(
-      () => resolved().status === 'error' && resolved().data !== undefined,
+      () =>
+        resultState().status === 'error' && resultState().data !== undefined,
     ),
-    isPlaceholderData: computed(() => resolved().isPlaceholderData),
+    isPlaceholderData: computed(() => resultState().isPlaceholderData),
     // The same `enabled` that polling goes by. The fetch effect asks the
     // option at its own moments instead, so a function's answer may turn
     // true here with nothing fetched until the next of them.

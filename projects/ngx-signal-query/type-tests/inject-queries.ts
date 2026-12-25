@@ -1,5 +1,6 @@
 // Type tests for injectQueries: compiled by `pnpm test:types`, never run.
 import type { HttpClient } from '@angular/common/http'
+import type { Signal } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
 import {
   injectQueries,
@@ -8,6 +9,7 @@ import {
   type FetchStatus,
   type InjectQueriesOptions,
   type QueryKey,
+  type QueryResult,
   type RefetchOptions,
 } from 'ngx-signal-query'
 
@@ -95,6 +97,104 @@ injectQueries(() => ({ queries: shown }))
 const pinnedOptions: InjectQueriesOptions<Todo> = { queries: pinned }
 
 injectQueries(() => pinnedOptions)
+
+// select
+
+// An entry's select gets the data of its queryFn, and data() has the type of
+// what it gives.
+const titles = injectQueries(() => ({
+  queries: [
+    {
+      queryKey: ['todo', 1],
+      queryFn: () => http.get<Todo>('/api/todos/1'),
+      select: (todo) => {
+        expectTypeOf(todo).toEqualTypeOf<Todo>()
+
+        return todo.title
+      },
+    },
+  ],
+}))
+
+expectTypeOf(titles()[0].data()).toEqualTypeOf<string | undefined>()
+
+// Inside `ids.map()` it needs the type of its parameter written out: like the
+// other options' functions there, it's typed before the data type is known.
+// Written in a definition, it doesn't.
+const titlesById = injectQueries(() => ({
+  queries: ids.map((id) => ({
+    ...todoQuery(id),
+    select: (todo: Todo) => todo.title,
+  })),
+}))
+const todoTitle = (id: number) =>
+  queryOptions({ ...todoQuery(id), select: (todo) => todo.title })
+const titlesFromDefinitions = injectQueries(() => ({
+  queries: ids.map(todoTitle),
+}))
+
+expectTypeOf(titlesById()[0].data()).toEqualTypeOf<string | undefined>()
+expectTypeOf(titlesFromDefinitions()[0].data()).toEqualTypeOf<
+  string | undefined
+>()
+
+// A field that it adds to the data is in the type of data().
+const numbered = injectQueries(() => ({
+  queries: [
+    { ...todoQuery(1), select: (todo) => ({ ...todo, number: 1 }) },
+    { ...todoQuery(2), select: (todo) => ({ ...todo, number: 2 }) },
+  ],
+}))
+
+expectTypeOf(numbered()[0].data()?.number).toEqualTypeOf<number | undefined>()
+
+// The entry's other functions get the data of its queryFn, not what select
+// gives.
+injectQueries(() => ({
+  queries: [
+    {
+      queryKey: ['todo', 1],
+      queryFn: ({ signal }) =>
+        fetch('/api/todos/1', { signal }).then(
+          (response) => response.json() as Promise<Todo>,
+        ),
+      select: (todo: Todo) => todo.title,
+      placeholderData: (previous) => {
+        expectTypeOf(previous).toEqualTypeOf<Todo | undefined>()
+
+        return previous
+      },
+    },
+  ],
+}))
+
+// The third type argument of InjectQueriesOptions is the type of what select
+// gives.
+const titleOptions: InjectQueriesOptions<Todo, Error, string> = {
+  queries: ids.map(todoTitle),
+}
+
+expectTypeOf(injectQueries(() => titleOptions)()[0].data()).toEqualTypeOf<
+  string | undefined
+>()
+
+// Results declared with a type that the queries don't give are an error, with
+// a select or without.
+declare function showUsers(
+  users: Signal<Array<QueryResult<{ name: string }>>>,
+): void
+
+showUsers(
+  // @ts-expect-error -- queryFn gives todos
+  injectQueries(() => ({
+    queries: ids.map((id) => ({
+      queryKey: ['todo', id],
+      queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+    })),
+  })),
+)
+// @ts-expect-error -- select gives strings
+showUsers(injectQueries(() => ({ queries: ids.map(todoTitle) })))
 
 // refetchOnMount and retryOnMount
 
