@@ -110,6 +110,23 @@ const seededTodos = injectQuery(() => ({
 expectTypeOf(seededTodos.data()).toEqualTypeOf<Todo[]>()
 expectTypeOf(seededTodos.error()).toEqualTypeOf<HttpErrorResponse | null>()
 
+// And one with a select, seeded or not. Like the first query's, their options
+// hold no function that gets the error.
+const openCount = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (list) => list.filter((item) => !item.done).length,
+}))
+const seededCount = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  initialData: cachedTodos,
+  select: (list) => list.length,
+}))
+
+expectTypeOf(openCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(seededCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
+
 // And each query of injectQueries.
 const lists = injectQueries(() => ({
   queries: [
@@ -126,6 +143,18 @@ const lists = injectQueries(() => ({
 }))
 
 expectTypeOf(lists()[0].error()).toEqualTypeOf<HttpErrorResponse | null>()
+
+const counts = injectQueries(() => ({
+  queries: [
+    {
+      queryKey: ['todos', 'done'],
+      queryFn: () => http.get<Todo[]>('/api/todos?done=true'),
+      select: (list) => list.length,
+    },
+  ],
+}))
+
+expectTypeOf(counts()[0].error()).toEqualTypeOf<HttpErrorResponse | null>()
 
 // A type argument written out still wins: in the result, and for the
 // functions that get the error.
@@ -217,6 +246,26 @@ expectTypeOf(
   injectQuery(() => seededTodoList).error(),
 ).toEqualTypeOf<HttpErrorResponse | null>()
 
+// So do those with a select.
+const todoCount = queryOptions({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  select: (list) => list.length,
+})
+const seededTodoCount = queryOptions({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  initialData: cachedTodos,
+  select: (list) => list.length,
+})
+
+expectTypeOf(
+  injectQuery(() => todoCount).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(
+  injectQuery(() => seededTodoCount).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+
 // A type argument written out wins in a definition too.
 const seededTodoListWithApiError = queryOptions<Todo[], ApiError>({
   queryKey: ['todos'],
@@ -264,6 +313,28 @@ const seededPages = injectInfiniteQuery(() => ({
 }))
 
 expectTypeOf(seededPages.error()).toEqualTypeOf<HttpErrorResponse | null>()
+
+// And one with a select, seeded or not.
+const pageCount = injectInfiniteQuery(() => ({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  select: (list) => list.pages.length,
+}))
+const seededPageCount = injectInfiniteQuery(() => ({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  initialData: cachedPages,
+  select: (list) => list.pages.length,
+}))
+
+expectTypeOf(pageCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(seededPageCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
 
 // A type argument written out still wins: in the result, in what
 // fetchNextPage() and fetchPreviousPage() resolve with, and for retry.
@@ -326,6 +397,32 @@ expectTypeOf(
 ).toEqualTypeOf<HttpErrorResponse | null>()
 expectTypeOf(
   injectInfiniteQuery(() => seededTodoPages).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+
+// So do those with a select.
+const todoPageCount = infiniteQueryOptions({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  select: (list) => list.pages.length,
+})
+const seededTodoPageCount = infiniteQueryOptions({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  initialData: cachedPages,
+  select: (list) => list.pages.length,
+})
+
+expectTypeOf(
+  injectInfiniteQuery(() => todoPageCount).error(),
+).toEqualTypeOf<HttpErrorResponse | null>()
+expectTypeOf(
+  injectInfiniteQuery(() => seededTodoPageCount).error(),
 ).toEqualTypeOf<HttpErrorResponse | null>()
 
 // A type argument written out wins in a definition too.
@@ -650,10 +747,10 @@ expectTypeOf<DefinedInitialDataInfiniteOptions<TodoPage>>().toEqualTypeOf<
   DefinedInitialDataInfiniteOptions<TodoPage, HttpErrorResponse>
 >()
 expectTypeOf<InfiniteQueryResult>().toEqualTypeOf<
-  InfiniteQueryResult<unknown, HttpErrorResponse>
+  InfiniteQueryResult<InfiniteData<unknown>, HttpErrorResponse>
 >()
 expectTypeOf<DefinedInfiniteQueryResult>().toEqualTypeOf<
-  DefinedInfiniteQueryResult<unknown, HttpErrorResponse>
+  DefinedInfiniteQueryResult<InfiniteData<unknown>, HttpErrorResponse>
 >()
 expectTypeOf<StaleTimeValue>().toEqualTypeOf<
   StaleTimeValue<unknown, HttpErrorResponse>

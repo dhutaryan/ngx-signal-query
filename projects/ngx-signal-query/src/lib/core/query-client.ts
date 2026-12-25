@@ -39,6 +39,7 @@ import type {
   StaleTimeValue,
   StructuralSharingValue,
   Updater,
+  WithoutSelect,
 } from './types'
 import { QUERY_CLIENT_CONFIG, QUERY_CLIENT_HYDRATION } from './injection-tokens'
 
@@ -195,7 +196,7 @@ export class QueryClient {
     TError = DefaultError,
     TData = TQueryFnData,
   >(
-    options: Omit<QueryOptions<TData, TError>, 'queryFn'> & {
+    options: Omit<QueryOptions<TData, TError>, 'queryFn' | 'select'> & {
       queryFn: QueryFunction<TQueryFnData>
     },
   ): DefaultedQueryOptions<TData, TError, TQueryFnData> {
@@ -323,9 +324,61 @@ export class QueryClient {
    * ```
    */
   query<TData, TError = DefaultError, TQueryKey extends QueryKey = QueryKey>(
-    options: QueryOptions<TData, TError, TQueryKey>,
-  ): Promise<TData> {
-    return this.#fetch(options)
+    options: WithoutSelect<QueryOptions<TData, TError, TData, TQueryKey>>,
+  ): Promise<TData>
+
+  /**
+   * Fetches and caches a query as its options say, unless the cache already
+   * holds fresh data for it (see `staleTime`), and resolves with what `select`
+   * makes of the data. The cache keeps the data itself.
+   *
+   * Otherwise it works as it does without a `select`: it takes a
+   * {@link queryOptions} definition as it is, waits for a fetch already in
+   * flight, and rejects if the fetch fails. It rejects with what `select`
+   * throws too. That shows nowhere else, so if nothing waits for the promise,
+   * it's an unhandled rejection.
+   *
+   * @typeParam TQueryFnData - Type of the data resolved by `queryFn`.
+   * @typeParam TError - Type of the error thrown by `queryFn`.
+   * @typeParam TData - Type of what `select` gives.
+   * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+   *   with.
+   * @param options - The query's {@link QueryOptions}, such as a
+   *   {@link queryOptions} definition. To change one of them for this call,
+   *   spread the definition: `{ ...queries.detail(id), staleTime: 30_000 }`.
+   * @returns A promise of what `select` gives.
+   *
+   * @example
+   * ```ts
+   * export const titleResolver: ResolveFn<string> = (route) => {
+   *   const id = Number(route.paramMap.get('id'))
+   *
+   *   return injectQueryClient().query({
+   *     ...inject(TodoQueries).detail(id),
+   *     select: (todo) => todo.title,
+   *   })
+   * }
+   * ```
+   */
+  query<
+    TQueryFnData,
+    TError = DefaultError,
+    TData = TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+  >(
+    options: QueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+  ): Promise<TData>
+  // One implementation for both signatures: they differ only in their types.
+  // It resolves with what select gives, or with the data without one.
+  query<
+    TQueryFnData,
+    TError = DefaultError,
+    TData = TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+  >(
+    options: QueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+  ): Promise<TQueryFnData | TData> {
+    return this.#fetch<TQueryFnData, TError, TQueryFnData, TData>(options)
   }
 
   /**
@@ -379,14 +432,90 @@ export class QueryClient {
     TQueryKey extends QueryKey = QueryKey,
     TPageParam = unknown,
   >(
-    options: InfiniteQueryOptions<TPage, TError, TQueryKey, TPageParam> & {
+    options: WithoutSelect<
+      InfiniteQueryOptions<
+        TPage,
+        TError,
+        InfiniteData<TPage, TPageParam>,
+        TQueryKey,
+        TPageParam
+      >
+    > & {
       pages?: number
     },
-  ): Promise<InfiniteData<TPage, TPageParam>> {
+  ): Promise<InfiniteData<TPage, TPageParam>>
+
+  /**
+   * Fetches and caches an infinite list as its definition says, unless the
+   * cache already holds the list fresh for its `staleTime`, and resolves with
+   * what `select` makes of its pages. The cache keeps the pages themselves.
+   *
+   * Otherwise it works as it does without a `select`: it takes an
+   * {@link infiniteQueryOptions} definition as it is, `pages` asks for that
+   * many pages from the first, and it rejects if the fetch fails. It rejects
+   * with what `select` throws too.
+   *
+   * @typeParam TPage - Type of one page, as `queryFn` resolves it.
+   * @typeParam TError - Type of the error thrown by `queryFn`.
+   * @typeParam TData - Type of what `select` gives.
+   * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+   *   with.
+   * @typeParam TPageParam - Type of the param each page is fetched with.
+   * @param options - The list's {@link InfiniteQueryOptions}, such as an
+   *   {@link infiniteQueryOptions} definition, and `pages`: how many pages to
+   *   fetch from the first, when the call fetches.
+   * @returns A promise of what `select` gives.
+   *
+   * @example
+   * ```ts
+   * // The rows of the first three pages, in one array.
+   * const todos = await this.#client.infiniteQuery({
+   *   ...this.#queries.todos(),
+   *   select: ({ pages }) => pages.flatMap((page) => page.todos),
+   *   pages: 3,
+   * })
+   * ```
+   */
+  infiniteQuery<
+    TPage,
+    TError = DefaultError,
+    TData = InfiniteData<TPage>,
+    TQueryKey extends QueryKey = QueryKey,
+    TPageParam = unknown,
+  >(
+    options: InfiniteQueryOptions<
+      TPage,
+      TError,
+      TData,
+      TQueryKey,
+      TPageParam
+    > & {
+      pages?: number
+    },
+  ): Promise<TData>
+  // One implementation for both signatures: they differ only in their types.
+  // It resolves with what select gives, or with the pages without one.
+  infiniteQuery<
+    TPage,
+    TError = DefaultError,
+    TData = InfiniteData<TPage>,
+    TQueryKey extends QueryKey = QueryKey,
+    TPageParam = unknown,
+  >(
+    options: InfiniteQueryOptions<
+      TPage,
+      TError,
+      TData,
+      TQueryKey,
+      TPageParam
+    > & {
+      pages?: number
+    },
+  ): Promise<InfiniteData<TPage, TPageParam> | TData> {
     // pages is about this call, not an option of the list.
     const { pages, ...definition } = options
 
-    return this.#fetch<InfiniteData<TPage, TPageParam>, TError, TPage>(
+    return this.#fetch<InfiniteData<TPage, TPageParam>, TError, TPage, TData>(
       definition,
       { behavior: infiniteQueryBehavior(definition, pages) },
     )
@@ -922,12 +1051,14 @@ export class QueryClient {
    * ask, and the query is seeded with initialData first. The fetch gets the
    * query's data from its queryFn as `behavior` says, such as page by page;
    * without one, queryFn gives the data itself. With `cancelRefetch`, a fetch
-   * in flight is replaced rather than waited for (see Query#refetch).
+   * in flight is replaced rather than waited for (see Query#refetch). Resolves
+   * with what the options' select makes of the data, or with the data itself
+   * without one.
    *
    * @internal
    */
-  #fetch<TData, TError = DefaultError, TQueryFnData = TData>(
-    options: Omit<QueryOptions<TData, TError>, 'queryFn'> & {
+  #fetch<TData, TError = DefaultError, TQueryFnData = TData, TSelected = TData>(
+    options: Omit<QueryOptions<TData, TError, TSelected>, 'queryFn'> & {
       queryFn: QueryFunction<TQueryFnData>
     },
     {
@@ -937,8 +1068,9 @@ export class QueryClient {
       behavior?: FetchBehavior<TQueryFnData, TData>
       cancelRefetch?: boolean
     } = {},
-  ): Promise<TData> {
+  ): Promise<TData | TSelected> {
     return untracked(() => {
+      const { select } = options
       // Resolved like a query's options are, so one set of defaults serves
       // both, except that a failure isn't retried unless asked: whoever waits
       // for the data hears of it at once.
@@ -949,13 +1081,13 @@ export class QueryClient {
       })
       let query: Query<TData, TError, TQueryFnData>
 
-      // A key that can't be hashed, or an initialData or staleTime function
-      // that throws, rejects the promise rather than throwing from the call,
-      // so a caller that handles the promise hears of it there. Unlike a
-      // failed fetch, nothing else shows it: left alone, it's an unhandled
-      // rejection. An error from starting the fetch below still throws, such
-      // as Angular's NG0200 while the app's ErrorHandler is being created,
-      // like it does for an effect created there.
+      // A key that can't be hashed, or an initialData, staleTime or select
+      // function that throws, rejects the promise rather than throwing from
+      // the call, so a caller that handles the promise hears of it there.
+      // Unlike a failed fetch, nothing else shows it: left alone, it's an
+      // unhandled rejection. An error from starting the fetch below still
+      // throws, such as Angular's NG0200 while the app's ErrorHandler is being
+      // created, like it does for an effect created there.
       try {
         query = this.#cache.getOrCreate<TData, TError, TQueryFnData>(
           defaulted.queryKey,
@@ -972,7 +1104,9 @@ export class QueryClient {
         applyInitialData(query, defaulted)
 
         if (!query.shouldFetch(defaulted.staleTime)) {
-          return Promise.resolve(query.state().data as TData)
+          const data = query.state().data as TData
+
+          return Promise.resolve(select ? select(data) : data)
         }
       } catch (error) {
         return Promise.reject(error)
@@ -983,9 +1117,22 @@ export class QueryClient {
       // behavior says.
       const args = { ...fetchArgsOf(defaulted), behavior }
 
-      return cancelRefetch
+      const fetched = cancelRefetch
         ? query.refetch(args, { by: 'client' })
         : query.fetch(args)
+
+      if (!select) return fetched
+
+      const selected = fetched.then(select)
+
+      // `selected` rejects when the fetch fails and when select throws. Only
+      // the first is handled here: the query shows that error, so nobody has
+      // to wait for the promise, as without a select (see Query#fetch). What
+      // select throws shows nowhere else: left alone, it's an unhandled
+      // rejection, like the errors above.
+      fetched.catch(() => selected.catch(() => undefined))
+
+      return selected
     })
   }
 

@@ -38,17 +38,19 @@ import type { QueryKey, QueryOptions, QueryResult } from './types'
 // Mounts injectQueries in a host component, as mountHost() mounts anything:
 // its options may read the host's input.required `value`. Returns the results
 // signal, the parent's `value` signal and the fixture.
-function mount<TData, TError = Error, TValue = number[]>(
-  optionsFn: (value: Signal<TValue>) => InjectQueriesOptions<TData, TError>,
+function mount<TData, TError = Error, TValue = number[], TSelected = TData>(
+  optionsFn: (
+    value: Signal<TValue>,
+  ) => InjectQueriesOptions<TData, TError, TSelected>,
   value?: TValue,
 ): {
   fixture: ComponentFixture<unknown>
-  results: Signal<Array<QueryResult<TData, TError>>>
+  results: Signal<Array<QueryResult<TSelected, TError>>>
   value: WritableSignal<TValue>
 } {
   const mounted = mountHost(
     (hostValue: Signal<TValue>) =>
-      injectQueries<TData, TError>(() => optionsFn(hostValue)),
+      injectQueries<TData, TError, TSelected>(() => optionsFn(hostValue)),
     value,
   )
 
@@ -1224,6 +1226,171 @@ describe('injectQueries', () => {
         expect(() => todo.refetch()).toThrowError(TypeError, /'id'/)
         expect(api.calls.allArgs()).toEqual([[1]])
       })
+
+      it('leaves its result as it was', () => {
+        const api = todoApi()
+        const item = signal<{ id: number } | null>({ id: 1 })
+        const { results } = mount(() => {
+          const { id } = item()!
+
+          return {
+            queries: [{ queryKey: ['todo', id], queryFn: () => api(id) }],
+          }
+        })
+        const [todo] = results()
+
+        item.set(null)
+
+        expect(todo.data()).toBe('todo 1')
+        expect(todo.isSuccess()).toBe(true)
+      })
+    })
+
+    // The ids aren't there yet when the list is first evaluated, as when
+    // another query loads them. The options may read the results from then on.
+    it('loads the queries one after another when each is enabled by the one before', () => {
+      const responses = [1, 2, 3].map(() => new Subject<string>())
+      const queryFn = jasmine
+        .createSpy('queryFn')
+        .and.callFake((id: number) => responses[id - 1])
+      const isLoaded = (index: number): boolean =>
+        results()[index]?.isSuccess() ?? false
+      const { fixture, results, value } = mount(
+        (ids) => ({
+          queries: ids().map((id, index) => ({
+            queryKey: ['todo', id],
+            queryFn: () => queryFn(id),
+            enabled: index === 0 || isLoaded(index - 1),
+          })),
+        }),
+        [] as number[],
+      )
+
+      value.set([1, 2, 3])
+      fixture.detectChanges()
+
+      expect(queryFn.calls.allArgs()).toEqual([[1]])
+
+      responses[0].next('todo 1')
+      responses[0].complete()
+      fixture.detectChanges()
+
+      expect(queryFn.calls.allArgs()).toEqual([[1], [2]])
+
+      responses[1].next('todo 2')
+      responses[1].complete()
+      fixture.detectChanges()
+
+      expect(queryFn.calls.allArgs()).toEqual([[1], [2], [3]])
+    })
+  })
+
+  describe('select', () => {
+    type Todo = { id: number; title: string }
+
+    const todo = (id: number): Todo => ({ id, title: `todo ${id}` })
+
+    it('gives each result what the select of its query makes of the data, which the cache keeps', () => {
+      const { results } = mount(
+        (ids) => ({
+          queries: ids().map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => of(todo(id)),
+            select: ({ title }: Todo) => `${id}. ${title}`,
+          })),
+        }),
+        [1, 2],
+      )
+
+      expect(results().map((title) => title.data())).toEqual([
+        '1. todo 1',
+        '2. todo 2',
+      ])
+      expect(client.getQueryData(['todo', 1])).toEqual(todo(1))
+    })
+
+    it('runs again when a signal it reads changes', () => {
+      const done = signal(false)
+      const { results } = mount(() => ({
+        queries: [1, 2].map((id) => ({
+          queryKey: ['todo', id],
+          queryFn: () => of(todo(id)),
+          select: ({ title }: Todo) => `${done() ? '[x]' : '[ ]'} ${title}`,
+        })),
+      }))
+
+      expect(results()[0].data()).toBe('[ ] todo 1')
+
+      done.set(true)
+
+      expect(results()[0].data()).toBe('[x] todo 1')
+    })
+
+    it('changes along with the rest of the options, once change detection updates the list', () => {
+      const { fixture, results, value } = mount((done) => {
+        const mark = done() ? '[x]' : '[ ]'
+
+        return {
+          queries: [1, 2].map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => of(todo(id)),
+            select: ({ title }: Todo) => `${mark} ${title}`,
+          })),
+        }
+      }, false)
+
+      expect(results()[0].data()).toBe('[ ] todo 1')
+
+      value.set(true)
+      fixture.detectChanges()
+
+      expect(results()[0].data()).toBe('[x] todo 1')
+    })
+
+    it('keeps what it gave for a query while the list changes around it', () => {
+      const { fixture, results, value } = mount(
+        (ids) => ({
+          queries: ids().map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => of(todo(id)),
+            select: ({ title }: Todo) => ({ label: title.toUpperCase() }),
+          })),
+        }),
+        [1, 2],
+      )
+      const second = results()[1].data()
+
+      expect(second).toEqual({ label: 'TODO 2' })
+
+      value.set([3, 2])
+      fixture.detectChanges()
+
+      expect(results()[0].data()).toEqual({ label: 'TODO 3' })
+      expect(results()[1].data()).toBe(second)
+    })
+
+    it('that throws is the error of its own query, and the others have their data', () => {
+      const { results } = mount(
+        (ids) => ({
+          queries: ids().map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => of(todo(id)),
+            select: ({ title }: Todo) => {
+              if (id === 2) throw new Error('no title')
+
+              return title
+            },
+          })),
+        }),
+        [1, 2],
+      )
+      const [first, second] = results()
+
+      expect(first.data()).toBe('todo 1')
+      expect(first.error()).toBeNull()
+      expect(second.data()).toBeUndefined()
+      expect(second.error()).toEqual(new Error('no title'))
+      expect(client.getQueryData(['todo', 2])).toEqual(todo(2))
     })
   })
 

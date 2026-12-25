@@ -5,6 +5,7 @@ import type {
   InfiniteData,
   InfiniteQueryOptions,
   QueryKey,
+  WithoutSelect,
 } from './types'
 
 /**
@@ -57,23 +58,28 @@ export function infiniteQueryOptions<
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
-  options: DefinedInitialDataInfiniteOptions<
-    TPage,
-    TError,
-    TQueryKey,
-    TPageParam
+  options: WithoutSelect<
+    DefinedInitialDataInfiniteOptions<
+      TPage,
+      TError,
+      InfiniteData<TPage, TPageParam>,
+      TQueryKey,
+      TPageParam
+    >
   >,
 ): DefinedInitialDataInfiniteOptions<
   TPage,
   TError,
+  InfiniteData<TPage, TPageParam>,
   DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
   TPageParam
 >
 
-// Any other options. It repeats the JSDoc above, with its own @returns: an
-// editor's parameter hints show the JSDoc of the signature they pick, and of
-// no other. TypeScript types the callbacks in the options while it tries the
-// signature above, so the two signatures have to type them alike.
+// Any other options without a select. It repeats the JSDoc above, with its own
+// @returns: an editor's parameter hints show the JSDoc of the signature they
+// pick, and of no other. TypeScript types the callbacks in the options while
+// it tries the first signature, so all four signatures have to type them
+// alike.
 /**
  * Identity helper that defines a typed, reusable set of
  * {@link InfiniteQueryOptions}, as {@link queryOptions} does for a query.
@@ -123,25 +129,147 @@ export function infiniteQueryOptions<
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
-  options: InfiniteQueryOptions<TPage, TError, TQueryKey, TPageParam>,
+  options: WithoutSelect<
+    InfiniteQueryOptions<
+      TPage,
+      TError,
+      InfiniteData<TPage, TPageParam>,
+      TQueryKey,
+      TPageParam
+    >
+  >,
 ): InfiniteQueryOptions<
   TPage,
   TError,
+  InfiniteData<TPage, TPageParam>,
   DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
   TPageParam
 >
 
-// One implementation for both signatures: they differ only in their types.
+// Options with a select, seeded and not: a list made of them shows what select
+// gives. The JSDoc of these two signatures is about the select.
+/**
+ * Identity helper that defines a typed, reusable set of
+ * {@link InfiniteQueryOptions} with a `select`: a list made of the definition
+ * shows what `select` makes of its pages, such as the rows of every page in
+ * one array.
+ *
+ * The definition's key carries the type of the pages, which the cache holds,
+ * not that of what `select` gives (see {@link DataTag}):
+ * {@link QueryClient.getQueryData} and {@link QueryClient.setQueryData} read
+ * and write the pages themselves.
+ *
+ * @typeParam TPage - Type of one page, as `queryFn` resolves it.
+ * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives.
+ * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+ *   with.
+ * @typeParam TPageParam - Type of the param each page is fetched with.
+ * @param options - The {@link InfiniteQueryOptions} to define.
+ * @returns The same `options`, typed, with a key that carries the pages'
+ *   type: a {@link DefinedInitialDataInfiniteOptions}, since `initialData`
+ *   always seeds the list.
+ *
+ * @example
+ * ```ts
+ * // In a service, next to the definition of the pages:
+ * rows() {
+ *   return infiniteQueryOptions({
+ *     ...this.pages(),
+ *     select: ({ pages }) => pages.flatMap((page) => page.todos),
+ *   })
+ * }
+ *
+ * // In a component:
+ * readonly todos = injectInfiniteQuery(() => this.#queries.rows())
+ * ```
+ */
 export function infiniteQueryOptions<
   TPage,
   TError = DefaultError,
+  TData = InfiniteData<TPage>,
   TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
 >(
-  options: InfiniteQueryOptions<TPage, TError, TQueryKey, TPageParam>,
+  options: DefinedInitialDataInfiniteOptions<
+    TPage,
+    TError,
+    TData,
+    TQueryKey,
+    TPageParam
+  >,
+): DefinedInitialDataInfiniteOptions<
+  TPage,
+  TError,
+  TData,
+  DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
+  TPageParam
+>
+
+/**
+ * Identity helper that defines a typed, reusable set of
+ * {@link InfiniteQueryOptions} with a `select`: a list made of the definition
+ * shows what `select` makes of its pages, such as the rows of every page in
+ * one array.
+ *
+ * The definition's key carries the type of the pages, which the cache holds,
+ * not that of what `select` gives (see {@link DataTag}):
+ * {@link QueryClient.getQueryData} and {@link QueryClient.setQueryData} read
+ * and write the pages themselves.
+ *
+ * @typeParam TPage - Type of one page, as `queryFn` resolves it.
+ * @typeParam TError - Type of the error thrown by `queryFn`.
+ * @typeParam TData - Type of what `select` gives.
+ * @typeParam TQueryKey - Type of `queryKey`, which `queryFn` gets the key
+ *   with.
+ * @typeParam TPageParam - Type of the param each page is fetched with.
+ * @param options - The {@link InfiniteQueryOptions} to define.
+ * @returns The same `options`, typed, with a key that carries the pages'
+ *   type.
+ *
+ * @example
+ * ```ts
+ * // In a service, next to the definition of the pages:
+ * rows() {
+ *   return infiniteQueryOptions({
+ *     ...this.pages(),
+ *     select: ({ pages }) => pages.flatMap((page) => page.todos),
+ *   })
+ * }
+ *
+ * // In a component:
+ * readonly todos = injectInfiniteQuery(() => this.#queries.rows())
+ * ```
+ */
+export function infiniteQueryOptions<
+  TPage,
+  TError = DefaultError,
+  TData = InfiniteData<TPage>,
+  TQueryKey extends QueryKey = QueryKey,
+  TPageParam = unknown,
+>(
+  options: InfiniteQueryOptions<TPage, TError, TData, TQueryKey, TPageParam>,
 ): InfiniteQueryOptions<
   TPage,
   TError,
+  TData,
+  DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
+  TPageParam
+>
+
+// One implementation for all four signatures: they differ only in their types.
+export function infiniteQueryOptions<
+  TPage,
+  TError = DefaultError,
+  TData = InfiniteData<TPage>,
+  TQueryKey extends QueryKey = QueryKey,
+  TPageParam = unknown,
+>(
+  options: InfiniteQueryOptions<TPage, TError, TData, TQueryKey, TPageParam>,
+): InfiniteQueryOptions<
+  TPage,
+  TError,
+  TData,
   DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
   TPageParam
 > {
@@ -149,6 +277,7 @@ export function infiniteQueryOptions<
   return options as InfiniteQueryOptions<
     TPage,
     TError,
+    TData,
     DataTag<TQueryKey, InfiniteData<TPage, TPageParam>>,
     TPageParam
   >

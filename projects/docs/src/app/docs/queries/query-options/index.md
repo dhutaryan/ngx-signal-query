@@ -122,6 +122,41 @@ protected readonly todos = injectQuery(() => ({
 
 If the definition has an `initialData` that always seeds the query, a spread keeps it, and with it a `data()` without `undefined`; setting `initialData: undefined` drops both.
 
+## Selecting data
+
+A component often shows only a part of the data, or another shape of it. `select` makes that from the data, and a definition can carry it:
+
+```ts
+public open() {
+  return queryOptions({
+    ...this.list(),
+    select: (todos) => todos.filter((todo) => !todo.done),
+  })
+}
+```
+
+With `injectQuery(() => this.#queries.open())`, `data()` holds the open todos only, typed by what `select` returns. The cache keeps the whole list: a component with `list()` and one with `open()` share one request, and `getQueryData(queries.open().queryKey)` gives all the todos.
+
+`select` runs again when the data, the function or a signal that the function reads changes. So a search in a list that's already loaded needs no request:
+
+```ts
+protected readonly search = signal('')
+
+protected readonly found = injectQuery(() => ({
+  ...this.#queries.list(),
+  select: (todos) =>
+    todos.filter((todo) => todo.title.includes(this.search())),
+}))
+```
+
+A few things worth knowing:
+
+- **What didn't change keeps its reference.** The result is compared with the last one the way [responses are](/queries/structural-sharing). A refetch that changes only a done todo leaves the `data()` of `open()` as it was, so nothing that reads it runs again.
+- **`initialData` and `placeholderData` go through `select` too**, so they have the type of the query's data, here the whole list.
+- **A `select` that throws is an error of this component alone.** `isError()` is `true` and `error()` holds what it threw, while `data()` keeps the last value it showed for the key. The query doesn't fail, and neither do the other components that show it.
+- **For an [infinite query](/queries/infinite-queries), `select` gets the pages**, so `data()` can be one flat list: `select: ({ pages }) => pages.flatMap((page) => page.todos)`.
+- **The client's calls apply it too**: `query()` and `infiniteQuery()` resolve with what `select` gives.
+
 ## The key carries the data type
 
 A definition's key carries the type of the data cached under it, so `getQueryData`, `getQueryState` and `setQueryData` take the type from the key, with no generic to write:
@@ -150,7 +185,7 @@ Two cases need a type from you:
 const keys: QueryKey[] = [queries.list().queryKey, queries.detail(5).queryKey]
 ```
 
-If you write a method's return type out, keep the key's type in it: with `QueryOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>` the key still carries `Todo[]`, while with `QueryOptions<Todo[]>` it doesn't, and `getQueryData` gives `unknown` again. For a definition whose `initialData` always seeds the query, write `DefinedInitialDataOptions<Todo[], DefaultError, DataTag<QueryKey, Todo[]>>`: with `QueryOptions` the seed drops out of the type, and `data()` may be `undefined` again.
+If you write a method's return type out, keep the key's type in it: with `QueryOptions<Todo[], DefaultError, Todo[], DataTag<QueryKey, Todo[]>>` the key still carries `Todo[]`, while with `QueryOptions<Todo[]>` it doesn't, and `getQueryData` gives `unknown` again. The third argument is the type of `data()`: what `select` gives, or the data's own type without one. For a definition whose `initialData` always seeds the query, write `DefinedInitialDataOptions<Todo[], DefaultError, Todo[], DataTag<QueryKey, Todo[]>>`: with `QueryOptions` the seed drops out of the type, and `data()` may be `undefined` again.
 
 ## Testing
 

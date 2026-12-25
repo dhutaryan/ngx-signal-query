@@ -13,17 +13,26 @@ import {
 
 import { fetchArgsOf } from './query'
 import { type QueryObserver, createQueryObserver } from './query-observer'
-import type { DefaultError, QueryOptions, QueryResult } from './types'
+import type {
+  DefaultError,
+  QueryOptions,
+  QueryResult,
+  WithoutSelect,
+} from './types'
 import { hashKey } from './utils'
 
 /** Options for {@link injectQueries}. */
-export interface InjectQueriesOptions<TData, TError = DefaultError> {
+export interface InjectQueriesOptions<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+> {
   /**
    * One {@link QueryOptions} per query to run. The array may change between
    * evaluations: queries are matched to the previous set by `queryKey`, so a
    * new key starts a query and a missing key ends one.
    */
-  queries: ReadonlyArray<QueryOptions<TData, TError>>
+  queries: ReadonlyArray<QueryOptions<TQueryFnData, TError, TData>>
 }
 
 // A query kept alive by injectQueries: its observer, and the signal that
@@ -31,10 +40,10 @@ export interface InjectQueriesOptions<TData, TError = DefaultError> {
 // writes that signal in place for as long as the key stays in the list.
 // Whatever is fetched for the query goes by what optionsFn gives right now
 // instead (see optionsByHash).
-interface Entry<TData, TError> {
+interface Entry<TQueryFnData, TError, TData> {
   hash: string
-  options: WritableSignal<QueryOptions<TData, TError>>
-  observer: QueryObserver<TData, TError>
+  options: WritableSignal<QueryOptions<TQueryFnData, TError, TData>>
+  observer: QueryObserver<TQueryFnData, TError, TQueryFnData, TData>
 }
 
 /**
@@ -78,15 +87,79 @@ interface Entry<TData, TError> {
  * ```
  */
 export function injectQueries<TData, TError = DefaultError>(
-  optionsFn: () => InjectQueriesOptions<TData, TError>,
+  optionsFn: () => {
+    // NoInfer is for the lists with a select, which go to the signature
+    // below. TypeScript tries this one first and types the callbacks in the
+    // entries by it: without NoInfer, a placeholderData function beside a
+    // select could get what the select gives, not the query's data.
+    queries: ReadonlyArray<
+      WithoutSelect<QueryOptions<TData, TError, NoInfer<TData>>>
+    >
+  },
   options?: { injector?: Injector },
-): Signal<Array<QueryResult<TData, TError>>> {
+): Signal<Array<QueryResult<TData, TError>>>
+
+// A list whose queries have a select: data() has the type of what it gives.
+// The JSDoc of this signature is about the select. TypeScript types the
+// callbacks in the options while it tries the signature above, so the two
+// signatures have to type them alike.
+/**
+ * Runs a dynamic number of queries in parallel, with each result's `data()`
+ * holding what the query's `select` makes of its data, such as a part of it
+ * or a count. The cache keeps the data itself, for every component on the
+ * key.
+ *
+ * `optionsFn` is reactive: when the array changes, queries whose `queryKey`
+ * is still present are kept (with their options updated, `select` included),
+ * new keys start fetching, and dropped keys release their observer.
+ *
+ * Must run in an injection context, or be given an explicit `injector`.
+ *
+ * @typeParam TQueryFnData - Type of the data resolved by each `queryFn`.
+ * @typeParam TError - Type of the error thrown by each `queryFn`.
+ * @typeParam TData - Type of what each `select` gives.
+ * @param optionsFn - Factory returning the {@link InjectQueriesOptions}.
+ *   Re-evaluated reactively, so reading signals inside it re-syncs the set.
+ * @param options - Optional `injector` to use outside an injection context.
+ * @returns A signal of {@link QueryResult}s, one per query. The array identity
+ *   changes only when the set of queries changes, not on every data update.
+ *
+ * @example
+ * ```ts
+ * readonly todoIds = input.required<number[]>()
+ *
+ * // The titles of these todos. A definition gives its select the todo's type.
+ * readonly titles = injectQueries(() => ({
+ *   queries: this.todoIds().map((id) => this.#queries.title(id)),
+ * }))
+ * ```
+ */
+export function injectQueries<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+>(
+  optionsFn: () => InjectQueriesOptions<TQueryFnData, TError, TData>,
+  options?: { injector?: Injector },
+): Signal<Array<QueryResult<TData, TError>>>
+
+// One implementation for both signatures: they differ only in their types.
+// The data of its results is what select gives, or the query's data without
+// one.
+export function injectQueries<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+>(
+  optionsFn: () => InjectQueriesOptions<TQueryFnData, TError, TData>,
+  options?: { injector?: Injector },
+): Signal<Array<QueryResult<TQueryFnData | TData, TError>>> {
   if (!options?.injector) assertInInjectionContext(injectQueries)
 
   const injector = options?.injector ?? inject(Injector)
 
-  let entries: Array<Entry<TData, TError>> = []
-  let results: Array<QueryResult<TData, TError>> = []
+  let entries: Array<Entry<TQueryFnData, TError, TData>> = []
+  let results: Array<QueryResult<TQueryFnData | TData, TError>> = []
   let destroyed = false
 
   // The queries that optionsFn gives, from one run of it each time what it
@@ -111,7 +184,10 @@ export function injectQueries<TData, TError = DefaultError>(
   // now. An entry that finds nothing at its hash and rank has left the list:
   // its observer is unlisted (see createQueryObserver).
   const optionsByHash = computed(() => {
-    const byHash = new Map<string, Array<QueryOptions<TData, TError>>>()
+    const byHash = new Map<
+      string,
+      Array<QueryOptions<TQueryFnData, TError, TData>>
+    >()
 
     for (const queryOptions of currentQueries()) {
       const hash = hashKey(queryOptions.queryKey)
@@ -130,9 +206,9 @@ export function injectQueries<TData, TError = DefaultError>(
   // left over is destroyed. Duplicate keys are paired up one-to-one in order,
   // so an entry keeps its rank among the entries of its key while it lives.
   const sync = (
-    queries: ReadonlyArray<QueryOptions<TData, TError>>,
-  ): Array<QueryResult<TData, TError>> => {
-    const pool = new Map<string, Array<Entry<TData, TError>>>()
+    queries: ReadonlyArray<QueryOptions<TQueryFnData, TError, TData>>,
+  ): Array<QueryResult<TQueryFnData | TData, TError>> => {
+    const pool = new Map<string, Array<Entry<TQueryFnData, TError, TData>>>()
     // How many queries of each key the list has had so far.
     const seen = new Map<string, number>()
 
@@ -162,7 +238,12 @@ export function injectQueries<TData, TError = DefaultError>(
       return {
         hash,
         options: optionsSignal,
-        observer: createQueryObserver<TData, TError>(
+        observer: createQueryObserver<
+          TQueryFnData,
+          TError,
+          TQueryFnData,
+          TData
+        >(
           () => optionsSignal(),
           injector,
           fetchArgsOf,
@@ -189,9 +270,9 @@ export function injectQueries<TData, TError = DefaultError>(
   }
 
   // The results of the effect's latest sync; unset until its first run.
-  const synced = signal<Array<QueryResult<TData, TError>> | undefined>(
-    undefined,
-  )
+  const synced = signal<
+    Array<QueryResult<TQueryFnData | TData, TError>> | undefined
+  >(undefined)
 
   effect(
     () => {

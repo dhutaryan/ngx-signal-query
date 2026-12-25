@@ -261,14 +261,108 @@ expectTypeOf(seeded.fetchNextPage).returns.resolves.toEqualTypeOf<{
 
 // Its type can be written out, and it fits where any list's result goes.
 declare function showSaved(
-  list: DefinedInfiniteQueryResult<TodoPage, Error, number>,
+  list: DefinedInfiniteQueryResult<InfiniteData<TodoPage, number>>,
 ): void
 declare function showAny(
-  list: InfiniteQueryResult<TodoPage, Error, number>,
+  list: InfiniteQueryResult<InfiniteData<TodoPage, number>>,
 ): void
 
 showSaved(seeded)
 showAny(seeded)
+
+// select
+
+// It gets all the pages with their params, and data() has the type of what it
+// gives. So has the data that fetchNextPage() resolves with, while the page
+// options still get a page.
+const titles = injectInfiniteQuery(() => ({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => {
+    expectTypeOf(lastPage).toEqualTypeOf<TodoPage>()
+
+    return lastPage.nextCursor
+  },
+  select: (data) => {
+    expectTypeOf(data).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+
+    return data.pages.flatMap((page) => page.todos.map((todo) => todo.title))
+  },
+}))
+
+expectTypeOf(titles.data()).toEqualTypeOf<string[] | undefined>()
+expectTypeOf(titles.fetchNextPage).returns.resolves.toEqualTypeOf<{
+  data: string[] | undefined
+  error: Error | null
+}>()
+
+// A list seeded with pages that are always there always has what select gives.
+const seededTitles = injectInfiniteQuery(() => ({
+  ...seededDefinition,
+  select: ({ pages }) =>
+    pages.flatMap((page) => page.todos.map((todo) => todo.title)),
+}))
+
+expectTypeOf(seededTitles.data()).toEqualTypeOf<string[]>()
+
+// A field that it adds to the pages is in the type of data(), with a seed and
+// without one.
+const counted = injectInfiniteQuery(() => ({
+  ...definition,
+  select: (data) => ({ ...data, count: data.pages.length }),
+}))
+const seededCounted = injectInfiniteQuery(() => ({
+  ...seededDefinition,
+  select: (data) => ({ ...data, count: data.pages.length }),
+}))
+
+expectTypeOf(counted.data()?.count).toEqualTypeOf<number | undefined>()
+expectTypeOf(seededCounted.data().count).toEqualTypeOf<number>()
+
+// The third type argument is the type of what select gives.
+const pageCount = injectInfiniteQuery<
+  TodoPage,
+  HttpErrorResponse,
+  number,
+  QueryKey,
+  number
+>(() => ({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  select: ({ pages }) => pages.length,
+}))
+
+expectTypeOf(pageCount.data()).toEqualTypeOf<number | undefined>()
+expectTypeOf(pageCount.error()).toEqualTypeOf<HttpErrorResponse | null>()
+
+// A result declared with a type that the list doesn't give is an error, with
+// a select or without.
+declare function showUsers(
+  list: InfiniteQueryResult<InfiniteData<{ users: string[] }, number>>,
+): void
+
+showUsers(
+  // @ts-expect-error -- the pages hold todos
+  injectInfiniteQuery(() => ({
+    queryKey: ['todos', 'infinite'],
+    queryFn: ({ pageParam }) =>
+      http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  })),
+)
+showUsers(
+  // @ts-expect-error -- select gives a number
+  injectInfiniteQuery(() => ({
+    ...definition,
+    select: ({ pages }) => pages.length,
+  })),
+)
 
 // staleTime
 

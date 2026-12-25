@@ -39,8 +39,8 @@ import { type Deferred, deferred } from './utils'
 
 // Mounts injectInfiniteQuery in a host component, as mountHost() mounts
 // anything: its options may read the host's input.required `value`.
-function mount<TValue = number>(
-  optionsFn: (value: Signal<TValue>) => ListOptions,
+function mount<TValue = number, TSelected = List>(
+  optionsFn: (value: Signal<TValue>) => ListOptions<TSelected>,
   value?: TValue,
 ) {
   const mounted = mountHost(
@@ -1182,6 +1182,109 @@ describe('injectInfiniteQuery', () => {
     client.cancelQueries({ queryKey: ['list'] })
 
     expect(result.isFetchNextPageError()).toBeTrue()
+  })
+
+  describe('select', () => {
+    // The items of every page, in one array.
+    const items = ({ pages }: List): string[] =>
+      pages.flatMap((page) => page.items)
+
+    it('gives what it makes of all the pages, which the cache keeps, and hasNextPage() goes by them', fakeAsync(() => {
+      const api = server()
+      const { result } = mount(() => listOptions(api, { select: items }))
+
+      expect(result.data()).toEqual(api.page(0).items)
+      expect(result.hasNextPage()).toBe(true)
+
+      const next = settled(result.fetchNextPage())
+      const both = [...api.page(0).items, ...api.page(2).items]
+
+      flushMicrotasks()
+
+      expect(next.value).toEqual({ data: both, error: null })
+      expect(result.data()).toEqual(both)
+      expect(client.getQueryData(['list'])).toEqual({
+        pages: [api.page(0), api.page(2)],
+        pageParams: [0, 2],
+      })
+    }))
+
+    it('keeps what it made of the pages before when the next one is added', () => {
+      const api = server()
+      const { result } = mount(() =>
+        listOptions(api, {
+          select: (list) => items(list).map((item) => ({ label: item })),
+        }),
+      )
+      const [first] = result.data()!
+
+      expect(first).toEqual({ label: '0@v0' })
+
+      result.fetchNextPage()
+
+      expect(result.data()!.length).toBe(4)
+      expect(result.data()![0]).toBe(first)
+    })
+
+    it('that throws is the error of the list, whose next page can still be asked for', () => {
+      const api = server()
+      const { result } = mount(() =>
+        listOptions(api, {
+          select: (list) => {
+            const item = items(list).find((item) => item === '2@v0')
+
+            if (!item) throw new Error('no item 2')
+
+            return item
+          },
+        }),
+      )
+
+      expect(result.error()).toEqual(new Error('no item 2'))
+      expect(result.data()).toBeUndefined()
+      expect(result.hasNextPage()).toBe(true)
+
+      result.fetchNextPage()
+
+      expect(result.error()).toBeNull()
+      expect(result.data()).toBe('2@v0')
+    })
+
+    it("that throws once the next page is in is no failure of that page's fetch", () => {
+      const api = server()
+      const { result } = mount(() =>
+        listOptions(api, {
+          select: (list) => {
+            if (list.pages.length > 1) throw new Error('more than one page')
+
+            return items(list)
+          },
+          retry: false,
+        }),
+      )
+      const before = result.data()
+
+      result.fetchNextPage()
+
+      expect(result.error()).toEqual(new Error('more than one page'))
+      expect(result.data()).toBe(before)
+      expect(result.isRefetchError()).toBe(true)
+      expect(result.isFetchNextPageError()).toBe(false)
+
+      // Nor while the page after that loads.
+      api.hold.add(4)
+      result.fetchNextPage()
+
+      expect(result.isFetchingNextPage()).toBe(true)
+      expect(result.isRefetchError()).toBe(true)
+      expect(result.isFetchNextPageError()).toBe(false)
+
+      // When that page fails, it's the page's failure after all.
+      api.waiting.get(4)?.error(new Error('page 4 failed'))
+
+      expect(result.isRefetchError()).toBe(false)
+      expect(result.isFetchNextPageError()).toBe(true)
+    })
   })
 
   describe('isFetchedAfterMount', () => {

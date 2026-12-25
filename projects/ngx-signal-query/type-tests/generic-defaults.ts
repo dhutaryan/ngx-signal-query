@@ -12,6 +12,7 @@ import {
   type DefinedInfiniteQueryResult,
   type DefinedInitialDataOptions,
   type DefinedQueryResult,
+  type InfiniteData,
   type InfinitePageOptions,
   type InfiniteQueryFunction,
   type InfiniteQueryOptions,
@@ -99,10 +100,14 @@ expectTypeOf<DefinedQueryResult>().toEqualTypeOf<
 >()
 expectTypeOf<QueryState>().toEqualTypeOf<QueryState<unknown, Error>>()
 expectTypeOf<QueryOptions>().toEqualTypeOf<
-  QueryOptions<unknown, Error, QueryKey>
+  QueryOptions<unknown, Error, unknown, QueryKey>
 >()
 expectTypeOf<DefinedInitialDataOptions>().toEqualTypeOf<
-  DefinedInitialDataOptions<unknown, Error, QueryKey>
+  DefinedInitialDataOptions<unknown, Error, unknown, QueryKey>
+>()
+// Without a select, what it gives is the query's data.
+expectTypeOf<QueryOptions<Todo[]>>().toEqualTypeOf<
+  QueryOptions<Todo[], Error, Todo[], QueryKey>
 >()
 expectTypeOf<QueryFunction>().toEqualTypeOf<QueryFunction<unknown, QueryKey>>()
 expectTypeOf<PlaceholderDataFunction>().toEqualTypeOf<
@@ -221,13 +226,17 @@ expectTypeOf<RefetchOnValue>().toEqualTypeOf<
 // Infinite queries
 
 expectTypeOf<InfiniteQueryOptions>().toEqualTypeOf<
-  InfiniteQueryOptions<unknown, Error, QueryKey, unknown>
+  InfiniteQueryOptions<unknown, Error, InfiniteData<unknown>, QueryKey, unknown>
+>()
+// Without a select, what it gives is the pages.
+expectTypeOf<InfiniteQueryOptions<Todo[]>>().toEqualTypeOf<
+  InfiniteQueryOptions<Todo[], Error, InfiniteData<Todo[]>, QueryKey, unknown>
 >()
 expectTypeOf<InfiniteQueryResult>().toEqualTypeOf<
-  InfiniteQueryResult<unknown, Error, unknown>
+  InfiniteQueryResult<InfiniteData<unknown>, Error>
 >()
 expectTypeOf<DefinedInfiniteQueryResult>().toEqualTypeOf<
-  DefinedInfiniteQueryResult<unknown, Error, unknown>
+  DefinedInfiniteQueryResult<InfiniteData<unknown>, Error>
 >()
 expectTypeOf<InfiniteQueryFunction>().toEqualTypeOf<
   InfiniteQueryFunction<unknown, QueryKey, unknown>

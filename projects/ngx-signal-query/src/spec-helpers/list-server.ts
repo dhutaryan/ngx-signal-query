@@ -18,7 +18,13 @@ export interface Page {
 
 export type List = InfiniteData<Page, number>
 
-export type ListOptions = InfiniteQueryOptions<Page, Error, QueryKey, number>
+export type ListOptions<TSelected = List> = InfiniteQueryOptions<
+  Page,
+  Error,
+  TSelected,
+  QueryKey,
+  number
+>
 
 // A server that lists the items it holds, two to a page: a page is asked for
 // by the first item it may hold, the next one starts after its last item,
@@ -74,10 +80,10 @@ export function server() {
 export type Server = ReturnType<typeof server>
 
 // The options of the list `api` serves, with `options` on top.
-export function listOptions(
+export function listOptions<TSelected = List>(
   api: Server,
-  options: Partial<ListOptions> = {},
-): ListOptions {
+  options: Partial<ListOptions<TSelected>> = {},
+): ListOptions<TSelected> {
   return {
     queryKey: ['list'],
     queryFn: api.queryFn,

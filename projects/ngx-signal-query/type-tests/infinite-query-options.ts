@@ -11,6 +11,7 @@ import {
   type InfiniteData,
   type InfiniteQueryOptions,
   type QueryBooleanOption,
+  type QueryClient,
   type QueryKey,
 } from 'ngx-signal-query'
 
@@ -44,6 +45,7 @@ expectTypeOf(todos).toEqualTypeOf<
   InfiniteQueryOptions<
     TodoPage,
     Error,
+    InfiniteData<TodoPage, number>,
     DataTag<string[], InfiniteData<TodoPage, number>>,
     number
   >
@@ -152,6 +154,7 @@ expectTypeOf(seededPages).toEqualTypeOf<
   DefinedInitialDataInfiniteOptions<
     TodoPage,
     Error,
+    InfiniteData<TodoPage, number>,
     DataTag<string[], InfiniteData<TodoPage, number>>,
     number
   >
@@ -173,6 +176,7 @@ expectTypeOf(maybeSeededPages).toEqualTypeOf<
   InfiniteQueryOptions<
     TodoPage,
     Error,
+    InfiniteData<TodoPage, number>,
     DataTag<string[], InfiniteData<TodoPage, number>>,
     number
   >
@@ -191,7 +195,13 @@ infiniteQueryOptions({
 // A definition with a typed key fits where any key is expected, such as a
 // helper typed with InfiniteQueryOptions.
 declare function withAnyKey(
-  options: InfiniteQueryOptions<TodoPage, Error, QueryKey, number>,
+  options: InfiniteQueryOptions<
+    TodoPage,
+    Error,
+    InfiniteData<TodoPage, number>,
+    QueryKey,
+    number
+  >,
 ): void
 
 withAnyKey(todos)
@@ -217,3 +227,96 @@ const pagesWithEnabled = infiniteQueryOptions({
 expectTypeOf(injectInfiniteQuery(() => pagesWithEnabled).data()).toEqualTypeOf<
   InfiniteData<TodoPage, number> | undefined
 >()
+
+// select
+
+// It gets all the pages with their params, not one page.
+expectTypeOf<
+  InfiniteQueryOptions<TodoPage, Error, number, QueryKey, number>['select']
+>().toEqualTypeOf<
+  ((data: InfiniteData<TodoPage, number>) => number) | undefined
+>()
+
+// A definition with a select gives its lists what select gives, and its key
+// still carries the pages that the cache holds.
+declare const client: QueryClient
+
+const pageCount = infiniteQueryOptions({
+  queryKey: ['todos', 'infinite'],
+  queryFn: ({ pageParam }) =>
+    http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+  initialPageParam: 0,
+  getNextPageParam: (lastPage) => lastPage.nextCursor,
+  select: (data) => {
+    expectTypeOf(data).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+
+    return data.pages.length
+  },
+})
+
+expectTypeOf(pageCount).toEqualTypeOf<
+  InfiniteQueryOptions<
+    TodoPage,
+    Error,
+    number,
+    DataTag<string[], InfiniteData<TodoPage, number>>,
+    number
+  >
+>()
+expectTypeOf(injectInfiniteQuery(() => pageCount).data()).toEqualTypeOf<
+  number | undefined
+>()
+expectTypeOf(client.getQueryData(pageCount.queryKey)).toEqualTypeOf<
+  InfiniteData<TodoPage, number> | undefined
+>()
+
+// One made of another definition takes a select too: inline, or written apart,
+// such as a generic one that fits any list.
+const firstPages =
+  (count: number) =>
+  <TPage>({ pages }: InfiniteData<TPage, number>): TPage[] =>
+    pages.slice(0, count)
+const titles = infiniteQueryOptions({
+  ...todos,
+  select: ({ pages }) =>
+    pages.flatMap((page) => page.todos.map((todo) => todo.title)),
+})
+const preview = infiniteQueryOptions({ ...todos, select: firstPages(1) })
+
+expectTypeOf(injectInfiniteQuery(() => titles).data()).toEqualTypeOf<
+  string[] | undefined
+>()
+expectTypeOf(injectInfiniteQuery(() => preview).data()).toEqualTypeOf<
+  TodoPage[] | undefined
+>()
+
+// A field that select adds to the pages is in the type of data().
+const counted = infiniteQueryOptions({
+  ...todos,
+  select: (data) => ({ ...data, count: data.pages.length }),
+})
+
+expectTypeOf(injectInfiniteQuery(() => counted).data()?.count).toEqualTypeOf<
+  number | undefined
+>()
+
+// With a seed that's always there, data() always has what select gives. The
+// key still carries the pages.
+const seededPageCount = infiniteQueryOptions({
+  ...seededPages,
+  select: ({ pages }) => pages.length,
+})
+const seededCounted = infiniteQueryOptions({
+  ...seededPages,
+  select: (data) => ({ ...data, count: data.pages.length }),
+})
+
+expectTypeOf(
+  injectInfiniteQuery(() => seededPageCount).data(),
+).toEqualTypeOf<number>()
+expectTypeOf(client.getQueryData(seededPageCount.queryKey)).toEqualTypeOf<
+  InfiniteData<TodoPage, number> | undefined
+>()
+expectTypeOf(
+  injectInfiniteQuery(() => seededCounted).data().count,
+).toEqualTypeOf<number>()

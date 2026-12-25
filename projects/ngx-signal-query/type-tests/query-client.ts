@@ -245,11 +245,71 @@ expectTypeOf(client.query({ ...list, initialData: [] })).resolves.toEqualTypeOf<
 // @ts-expect-error -- no queryFn
 client.query({ queryKey: ['todos'] })
 
-// cancelRefetch is fetchQuery's, and there's no select.
+// cancelRefetch is fetchQuery's.
 // @ts-expect-error -- not an option of query()
 client.query({ ...list, cancelRefetch: true })
-// @ts-expect-error -- no select
-client.query({ ...list, select: (todos: Todo[]) => todos.length })
+
+// select gets the query's data, and the promise has the type of what it gives:
+// written in the call, or in a definition.
+const openCount = queryOptions({
+  ...list,
+  select: (todos) => todos.filter((todo) => !todo.done).length,
+})
+
+expectTypeOf(
+  client.query({
+    ...list,
+    select: (todos) => {
+      expectTypeOf(todos).toEqualTypeOf<Todo[]>()
+
+      return todos.length
+    },
+  }),
+).resolves.toEqualTypeOf<number>()
+expectTypeOf(client.query(openCount)).resolves.toEqualTypeOf<number>()
+
+// A field that it adds to the data is in the type.
+expectTypeOf(
+  client.query({
+    ...list,
+    select: (todos) =>
+      todos.map((todo, index) => ({ ...todo, number: index + 1 })),
+  }),
+).resolves.items.toHaveProperty('number')
+
+// One written apart fits as well, such as a generic one that fits any list.
+const byId =
+  (itemId: number) =>
+  <TItem extends { id: number }>(items: TItem[]) =>
+    items.find((item) => item.id === itemId)
+
+expectTypeOf(
+  client.query({ ...list, select: byId(id) }),
+).resolves.toEqualTypeOf<Todo | undefined>()
+
+// A promise declared with a type that the query doesn't give is an error, with
+// a select or without.
+declare function showUser(user: Promise<{ name: string }>): void
+
+showUser(
+  // @ts-expect-error -- queryFn gives a todo
+  client.query({
+    queryKey: ['todo', id],
+    queryFn: () => http.get<Todo>(`/api/todos/${id}`),
+  }),
+)
+// @ts-expect-error -- select gives a number
+showUser(client.query({ ...list, select: (todos) => todos.length }))
+
+// fetchQuery has no select: it resolves with what the query function gives,
+// that of a definition with a select too.
+expectTypeOf(
+  client.fetchQuery(openCount.queryKey, openCount.queryFn),
+).resolves.toEqualTypeOf<Todo[]>()
+client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
+  // @ts-expect-error -- not an option of fetchQuery()
+  select: (todos: Todo[]) => todos.length,
+})
 
 // fetchQuery takes gcTime, as the client honours it, and only as a number.
 client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
@@ -412,11 +472,59 @@ infiniteQueryOptions({
   pages: 3,
 })
 
-// cancelRefetch is fetchQuery's, and there's no select.
+// cancelRefetch is fetchQuery's.
 // @ts-expect-error -- not an option of infiniteQuery()
 client.infiniteQuery({ ...todoList, cancelRefetch: true })
-// @ts-expect-error -- no select
-client.infiniteQuery({ ...todoList, select: () => 0 })
+
+// select gets the pages, and the promise has the type of what it gives:
+// written in the call, or in a definition.
+const titles = infiniteQueryOptions({
+  ...todoList,
+  select: ({ pages }) =>
+    pages.flatMap((page) => page.todos.map((todo) => todo.title)),
+})
+
+expectTypeOf(
+  client.infiniteQuery({
+    ...todoList,
+    select: (data) => {
+      expectTypeOf(data).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+
+      return data.pages.length
+    },
+    pages: 3,
+  }),
+).resolves.toEqualTypeOf<number>()
+expectTypeOf(client.infiniteQuery(titles)).resolves.toEqualTypeOf<string[]>()
+
+// A field that it adds to the pages is in the type.
+expectTypeOf(
+  client.infiniteQuery({
+    ...todoList,
+    select: (data) => ({ ...data, count: data.pages.length }),
+  }),
+).resolves.toHaveProperty('count')
+
+// A promise declared with a type that the list doesn't give is an error, with
+// a select or without.
+declare function showUserPages(
+  pages: Promise<InfiniteData<{ users: string[] }, number>>,
+): void
+
+showUserPages(
+  // @ts-expect-error -- the pages hold todos
+  client.infiniteQuery({
+    queryKey: ['todos', 'list'],
+    queryFn: ({ pageParam }) =>
+      http.get<TodoPage>(`/api/todos?cursor=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  }),
+)
+showUserPages(
+  // @ts-expect-error -- select gives a number
+  client.infiniteQuery({ ...todoList, select: ({ pages }) => pages.length }),
+)
 
 // defaultQueryOptions()
 
@@ -427,6 +535,12 @@ expectTypeOf(client.defaultQueryOptions(list)).toEqualTypeOf<
 >()
 expectTypeOf(client.defaultQueryOptions(todoList)).toEqualTypeOf<
   DefaultedQueryOptions<InfiniteData<TodoPage, number>, Error, TodoPage>
+>()
+
+// A definition with a select fits too, and its select is left out of the type:
+// the defaults are about the query, which holds what queryFn gives.
+expectTypeOf(client.defaultQueryOptions(openCount)).toEqualTypeOf<
+  DefaultedQueryOptions<Todo[], Error, Todo[]>
 >()
 
 // Written in the call, the options take the data type from queryFn.

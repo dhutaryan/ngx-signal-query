@@ -42,6 +42,16 @@ export const todoPages = infiniteQueryOptions({
 export const todosKey = todos.queryKey
 export const freshTodos = { ...todos, staleTime: 60_000 }
 
+// Definitions with a select.
+export const todoCount = queryOptions({
+  ...todos,
+  select: (list) => list.length,
+})
+export const todoPageCount = infiniteQueryOptions({
+  ...todoPages,
+  select: ({ pages }) => pages.length,
+})
+
 // A mutation's definition with its key, whose type names MutationKey.
 export const updateTodo = mutationOptions({
   mutationKey: ['todos', 'update'],
@@ -80,4 +90,10 @@ export const savedTodoPages = infiniteQueryOptions({
 export class SavedTodosComponent {
   readonly todos = injectQuery(() => savedTodos)
   readonly pages = injectInfiniteQuery(() => savedTodoPages)
+}
+
+// And a component's queries that select.
+export class TodoCountComponent {
+  readonly count = injectQuery(() => todoCount)
+  readonly pageCount = injectInfiniteQuery(() => todoPageCount)
 }
