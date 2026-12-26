@@ -71,7 +71,7 @@ Every entry behaves exactly like a standalone `injectQuery`: its own cache entry
 
 {% endraw %}
 
-Each result's `data()` has `undefined` in its type, even when a definition's `initialData` always seeds its query: `injectQueries` gives all its queries one result type, while `injectQuery` gives such a query a `data()` without `undefined`.
+The queries can differ: with `queries: [this.#users.me(), this.#queries.detail(1)]`, the first result's `data()` is `User | undefined` and the second one's `Todo | undefined`. As with `injectQuery`, there's no `undefined` for a query whose `initialData` always seeds it. When the queries differ, put a function for one of them, such as a `select`, in `queryOptions(...)`: the functions written in the list itself all get the same types.
 
 > You could also fetch the whole batch in a single `queryFn` with `forkJoin`. That gives one cache entry for the batch: no per-item caching or deduplication, and one failure fails everything. `injectQueries` keeps every item a query of its own.
 

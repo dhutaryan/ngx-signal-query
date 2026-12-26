@@ -374,13 +374,14 @@ expectTypeOf(injectQuery(() => anyList()).data()).toEqualTypeOf<
   Todo[] | undefined
 >()
 
-// It goes wherever a definition does. injectQueries gives one result type
-// for all its queries, data that may be undefined.
+// It goes wherever a definition does. In a list of injectQueries, its result
+// has data from the start too.
 expectTypeOf(client.query(seededList)).resolves.toEqualTypeOf<Todo[]>()
 
 const both = injectQueries(() => ({ queries: [seededList, list] }))
 
-expectTypeOf(both()[0].data()).toEqualTypeOf<Todo[] | undefined>()
+expectTypeOf(both()[0].data()).toEqualTypeOf<Todo[]>()
+expectTypeOf(both()[1].data()).toEqualTypeOf<Todo[] | undefined>()
 
 // refetchOnMount and retryOnMount
 

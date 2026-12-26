@@ -13,27 +13,9 @@ import {
 
 import { fetchArgsOf } from './query'
 import { type QueryObserver, createQueryObserver } from './query-observer'
-import type {
-  DefaultError,
-  QueryOptions,
-  QueryResult,
-  WithoutSelect,
-} from './types'
+import type { QueriesOptionsFn, QueriesResults } from './inject-queries-types'
+import type { DefaultError, QueryOptions, QueryResult } from './types'
 import { hashKey } from './utils'
-
-/** Options for {@link injectQueries}. */
-export interface InjectQueriesOptions<
-  TQueryFnData,
-  TError = DefaultError,
-  TData = TQueryFnData,
-> {
-  /**
-   * One {@link QueryOptions} per query to run. The array may change between
-   * evaluations: queries are matched to the previous set by `queryKey`, so a
-   * new key starts a query and a missing key ends one.
-   */
-  queries: ReadonlyArray<QueryOptions<TQueryFnData, TError, TData>>
-}
 
 // A query kept alive by injectQueries: its observer, and the signal that
 // feeds the observer's effects their options. The effect of injectQueries
@@ -46,6 +28,11 @@ interface Entry<TQueryFnData, TError, TData> {
   observer: QueryObserver<TQueryFnData, TError, TQueryFnData, TData>
 }
 
+// The type parameters after TData are for TypeScript to infer (see
+// inject-queries-types.ts). TOptionsFn is the options function of the call,
+// which the results take their types from. TListData and TListError are what
+// the functions written in the list get, and TInferring tells that no type
+// arguments are written out.
 /**
  * Runs a dynamic number of queries in parallel and exposes their results as a
  * signal holding one {@link QueryResult} per entry of `queries`, in order.
@@ -55,18 +42,31 @@ interface Entry<TQueryFnData, TError, TData> {
  * query behaves exactly like a standalone `injectQuery`: its own cache entry,
  * `staleTime`, retries, error and observer. `optionsFn` is reactive: when the
  * array changes, queries whose `queryKey` is still present are kept (with
- * their options updated), new keys start fetching, and dropped keys release
- * their observer. Whatever is fetched for the queries goes by what
- * `optionsFn` gives right now, even before change detection updates the
- * results: a dropped key isn't fetched for the list any more. As with
- * `injectQuery`, `optionsFn` isn't called before the results are first
+ * their options updated, `select` included), new keys start fetching, and
+ * dropped keys release their observer. Whatever is fetched for the queries
+ * goes by what `optionsFn` gives right now, even before change detection
+ * updates the results: a dropped key isn't fetched for the list any more. As
+ * with `injectQuery`, `optionsFn` isn't called before the results are first
  * needed, so it can read inputs, `input.required` included, and fields
  * declared after the call. Aggregate across the results with `computed`.
  *
+ * The queries may differ. Each result of a list written out has the types of
+ * its own query, as with `injectQuery`: `data()` holds what the query's
+ * `select` makes of its data, if it has one, and is never `undefined` when its
+ * `initialData` always seeds the query (see {@link DefinedQueryResult}). The
+ * results of a list from `map()` share one type. With type arguments written
+ * out, all results have those types.
+ *
+ * The functions written in a list, such as a `select`, all get the same types.
+ * When its queries differ, {@link queryOptions} around a query gives its
+ * functions their own.
+ *
  * Must run in an injection context, or be given an explicit `injector`.
  *
- * @typeParam TData - Type of the data resolved by each `queryFn`.
+ * @typeParam TQueryFnData - Type of the data resolved by each `queryFn`.
  * @typeParam TError - Type of the error thrown by each `queryFn`.
+ * @typeParam TData - Type of what each `select` gives.
+ * @typeParam TOptionsFn - Leave this one and all after it to TypeScript.
  * @param optionsFn - Factory returning the {@link InjectQueriesOptions}.
  *   Re-evaluated reactively, so reading signals inside it re-syncs the set.
  * @param options - Optional `injector` to use outside an injection context.
@@ -84,53 +84,10 @@ interface Entry<TQueryFnData, TError, TData> {
  * readonly isPending = computed(() =>
  *   this.todos().some((todo) => todo.isPending()),
  * )
- * ```
- */
-export function injectQueries<TData, TError = DefaultError>(
-  optionsFn: () => {
-    // NoInfer is for the lists with a select, which go to the signature
-    // below. TypeScript tries this one first and types the callbacks in the
-    // entries by it: without NoInfer, a placeholderData function beside a
-    // select could get what the select gives, not the query's data.
-    queries: ReadonlyArray<
-      WithoutSelect<QueryOptions<TData, TError, NoInfer<TData>>>
-    >
-  },
-  options?: { injector?: Injector },
-): Signal<Array<QueryResult<TData, TError>>>
-
-// A list whose queries have a select: data() has the type of what it gives.
-// The JSDoc of this signature is about the select. TypeScript types the
-// callbacks in the options while it tries the signature above, so the two
-// signatures have to type them alike.
-/**
- * Runs a dynamic number of queries in parallel, with each result's `data()`
- * holding what the query's `select` makes of its data, such as a part of it
- * or a count. The cache keeps the data itself, for every component on the
- * key.
  *
- * `optionsFn` is reactive: when the array changes, queries whose `queryKey`
- * is still present are kept (with their options updated, `select` included),
- * new keys start fetching, and dropped keys release their observer.
- *
- * Must run in an injection context, or be given an explicit `injector`.
- *
- * @typeParam TQueryFnData - Type of the data resolved by each `queryFn`.
- * @typeParam TError - Type of the error thrown by each `queryFn`.
- * @typeParam TData - Type of what each `select` gives.
- * @param optionsFn - Factory returning the {@link InjectQueriesOptions}.
- *   Re-evaluated reactively, so reading signals inside it re-syncs the set.
- * @param options - Optional `injector` to use outside an injection context.
- * @returns A signal of {@link QueryResult}s, one per query. The array identity
- *   changes only when the set of queries changes, not on every data update.
- *
- * @example
- * ```ts
- * readonly todoIds = input.required<number[]>()
- *
- * // The titles of these todos. A definition gives its select the todo's type.
- * readonly titles = injectQueries(() => ({
- *   queries: this.todoIds().map((id) => this.#queries.title(id)),
+ * // A page of different queries. Each result has the types of its own query.
+ * readonly page = injectQueries(() => ({
+ *   queries: [this.#users.me(), this.#queries.openCount()],
  * }))
  * ```
  */
@@ -138,20 +95,34 @@ export function injectQueries<
   TQueryFnData,
   TError = DefaultError,
   TData = TQueryFnData,
+  TOptionsFn = never,
+  TListData = TQueryFnData,
+  TListError = TError,
+  TInferring = never,
 >(
-  optionsFn: () => InjectQueriesOptions<TQueryFnData, TError, TData>,
+  optionsFn: QueriesOptionsFn<
+    TQueryFnData,
+    TData,
+    TOptionsFn,
+    TListData,
+    TListError,
+    TInferring
+  >,
   options?: { injector?: Injector },
-): Signal<Array<QueryResult<TData, TError>>>
+): Signal<
+  QueriesResults<TQueryFnData, TError, TData, TOptionsFn, TListData, TListError>
+>
 
-// One implementation for both signatures: they differ only in their types.
-// The data of its results is what select gives, or the query's data without
-// one.
+// The implementation behind the signature above. The list is a type parameter
+// here, or TypeScript wouldn't let this signature stand for that one. The data
+// of its results is what select gives, or the query's data without one.
 export function injectQueries<
   TQueryFnData,
-  TError = DefaultError,
-  TData = TQueryFnData,
+  TError,
+  TData,
+  TQueries extends ReadonlyArray<QueryOptions<TQueryFnData, TError, TData>>,
 >(
-  optionsFn: () => InjectQueriesOptions<TQueryFnData, TError, TData>,
+  optionsFn: () => { queries: TQueries },
   options?: { injector?: Injector },
 ): Signal<Array<QueryResult<TQueryFnData | TData, TError>>> {
   if (!options?.injector) assertInInjectionContext(injectQueries)

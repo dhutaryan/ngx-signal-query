@@ -156,6 +156,23 @@ const counts = injectQueries(() => ({
 
 expectTypeOf(counts()[0].error()).toEqualTypeOf<HttpErrorResponse | null>()
 
+// Beside a query that names an error type of its own, too.
+const different = injectQueries(() => ({
+  queries: [
+    queryOptions<Todo[], ApiError>({
+      queryKey: ['todos'],
+      queryFn: () => http.get<Todo[]>('/api/todos'),
+    }),
+    {
+      queryKey: ['todos', 'count'],
+      queryFn: () => http.get<number>('/api/todos/count'),
+    },
+  ],
+}))
+
+expectTypeOf(different()[0].error()).toEqualTypeOf<ApiError | null>()
+expectTypeOf(different()[1].error()).toEqualTypeOf<HttpErrorResponse | null>()
+
 // A type argument written out still wins: in the result, and for the
 // functions that get the error.
 const todosWithApiError = injectQuery<Todo[], ApiError>(() => ({

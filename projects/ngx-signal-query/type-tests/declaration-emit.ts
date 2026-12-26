@@ -8,9 +8,11 @@ import { inject, Injectable } from '@angular/core'
 import {
   infiniteQueryOptions,
   injectInfiniteQuery,
+  injectQueries,
   injectQuery,
   mutationOptions,
   queryOptions,
+  type QueryOptions,
 } from 'ngx-signal-query'
 
 export type Todo = { id: number; title: string }
@@ -97,3 +99,22 @@ export class TodoCountComponent {
   readonly count = injectQuery(() => todoCount)
   readonly pageCount = injectInfiniteQuery(() => todoPageCount)
 }
+
+// And a component's list of different queries.
+export class DashboardComponent {
+  readonly page = injectQueries(() => ({
+    queries: [savedTodos, todoCount, ...[1, 2].map(todo)],
+  }))
+}
+
+// And a function over the data type of the queries in such a list. Their types
+// stay short: written out in full, they'd be too long for a declaration file
+// (TS7056).
+export const injectSeeded = <T>(queries: () => QueryOptions<T>, seed: T) =>
+  injectQueries(() => ({
+    queries: [
+      { ...queries(), initialData: seed },
+      { ...queries(), initialData: seed },
+      { ...queries(), initialData: seed },
+    ],
+  }))
