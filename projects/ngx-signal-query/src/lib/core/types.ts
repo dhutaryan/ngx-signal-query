@@ -381,8 +381,7 @@ export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
  *   fields than the type names.
  * - `select?: undefined` does, but it drops the function's type, which
  *   TypeScript still needs, as it types the callbacks by the first signature
- *   it tries. An inline `select` in a list of `injectQueries` would have a
- *   parameter with no type, and one made in place, such as
+ *   it tries. In `queryOptions`, a `select` made in place, such as
  *   `select: pluck('title')`, wouldn't compile.
  *
  * @internal
@@ -528,8 +527,8 @@ export type QueryBooleanOption<
   | boolean
   // One function in two forms: a function fits if it fits either one. The
   // method is checked both ways, like QueryFunction: a definition whose key has
-  // a narrower type still fits where any key is expected, such as an entry of
-  // injectQueries. Options given as an argument, such as to queryOptions(), are
+  // a narrower type still fits where any key is expected, such as a helper's
+  // parameter. Options given as an argument, such as to queryOptions(), are
   // checked before TypeScript types a queryFn that reads its context: with no
   // data type yet, and a key type narrower than the function's, a function
   // typed with the data fits the method neither way. The plain form gives that
@@ -771,7 +770,8 @@ export type QueryOptions<
    * {@link QueryClient.infiniteQuery} seed it too, before `staleTime` decides
    * whether to fetch, so a fresh seed resolves with no request.
    */
-  initialData?: TQueryFnData | (() => TQueryFnData | undefined)
+  // undefined by name, for apps that set `exactOptionalPropertyTypes`.
+  initialData?: TQueryFnData | (() => TQueryFnData | undefined) | undefined
   /**
    * Data shown while the query is `'pending'` with no data yet, either a value
    * or a function of the previous query and its data (see

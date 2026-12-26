@@ -59,10 +59,8 @@ export type {
 } from './lib/core/types'
 export { injectQuery } from './lib/core/inject-query'
 export { injectInfiniteQuery } from './lib/core/inject-infinite-query'
-export {
-  injectQueries,
-  type InjectQueriesOptions,
-} from './lib/core/inject-queries'
+export { injectQueries } from './lib/core/inject-queries'
+export type { InjectQueriesOptions } from './lib/core/inject-queries-types'
 export { injectMutation } from './lib/core/inject-mutation'
 export { injectIsFetching } from './lib/core/inject-is-fetching'
 export { injectIsMutating } from './lib/core/inject-is-mutating'
