@@ -38,8 +38,9 @@ expectTypeOf<QueryCacheNotifyEvent['type']>().toEqualTypeOf<
 
 client.queryEvents.subscribe((event) => {
   // Each holds the query as a snapshot. One stream serves every query, so
-  // the data and the error are unknown.
-  expectTypeOf(event.query).toEqualTypeOf<QuerySnapshot>()
+  // the data is unknown, and the error is an Error, the error type of a query
+  // that names none.
+  expectTypeOf(event.query).toEqualTypeOf<QuerySnapshot<unknown, Error>>()
 
   // Only a removed event says why.
   // @ts-expect-error -- the event may be another one

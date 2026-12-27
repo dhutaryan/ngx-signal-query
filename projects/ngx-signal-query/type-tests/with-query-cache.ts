@@ -65,7 +65,7 @@ withQueryCache({
     expectTypeOf(query.queryKey).toEqualTypeOf<QueryKey>()
     expectTypeOf(query.queryHash).toEqualTypeOf<string>()
     expectTypeOf(query.state).toEqualTypeOf<
-      Readonly<QueryState<unknown, unknown>>
+      Readonly<QueryState<unknown, Error>>
     >()
     expectTypeOf(query.meta).toEqualTypeOf<
       Record<string, unknown> | undefined

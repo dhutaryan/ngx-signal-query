@@ -319,10 +319,14 @@ export interface QueryState<TData = unknown, TError = DefaultError> {
  * the last query with data that the component left, as it was then (see
  * {@link PlaceholderDataFunction}), and any other such function as it is when
  * asked. What happens to the query afterwards doesn't change it.
+ *
+ * Left out, the data type is `unknown`, and the error type is
+ * {@link DefaultError}, as for a query that names none. The callbacks and the
+ * events get every query typed that way, whatever its own types are.
  */
 export type QuerySnapshot<
   TData = unknown,
-  TError = unknown,
+  TError = DefaultError,
   TQueryKey extends QueryKey = QueryKey,
 > = {
   /** The query's key. */
@@ -401,7 +405,10 @@ export type WithoutSelect<TOptions> = TOptions & {
  */
 export type PlaceholderDataFunction<
   TData = unknown,
-  TError = unknown,
+  // any, so that a function typed with the data alone fits a query of any error
+  // type and can pass the query it gets on to one that takes a QuerySnapshot.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  TError = any,
   TQueryKey extends QueryKey = QueryKey,
 > = {
   // Declared as a method: see QueryBooleanOption. placeholderData wraps its

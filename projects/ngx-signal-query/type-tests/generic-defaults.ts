@@ -9,6 +9,7 @@ import {
   injectQuery,
   withDefaultOptions,
   withMutationCache,
+  withQueryCache,
   type DefinedInfiniteQueryResult,
   type DefinedInitialDataOptions,
   type DefinedQueryResult,
@@ -23,10 +24,12 @@ import {
   type MutationState,
   type PlaceholderDataFunction,
   type QueryBooleanOption,
+  type QueryClient,
   type QueryFunction,
   type QueryKey,
   type QueryOptions,
   type QueryResult,
+  type QuerySnapshot,
   type QueryState,
   type RefetchIntervalValue,
   type RefetchOnValue,
@@ -36,6 +39,7 @@ import {
 type Todo = { id: number; title: string }
 
 declare const http: HttpClient
+declare const client: QueryClient
 
 // Mutations
 
@@ -94,11 +98,34 @@ showStatus(
   })),
 )
 
+// Nor does one that takes the snapshot of a query that names no error type:
+// the cache callbacks and the events hand every query over that way.
+declare function isSilent(query: QuerySnapshot): boolean
+
+withQueryCache({ onError: (_error, query) => isSilent(query) })
+client.queryEvents.subscribe((event) => isSilent(event.query))
+
+// A placeholder function typed with the data alone can pass its query on to
+// such a function, and fits a query of any error type.
+const keepUnlessSilent: PlaceholderDataFunction<Todo[]> = (
+  previousData,
+  previousQuery,
+) => (previousQuery && isSilent(previousQuery) ? undefined : previousData)
+
+injectQuery<Todo[], { code: string }>(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  placeholderData: keepUnlessSilent,
+}))
+
 expectTypeOf<QueryResult>().toEqualTypeOf<QueryResult<unknown, Error>>()
 expectTypeOf<DefinedQueryResult>().toEqualTypeOf<
   DefinedQueryResult<unknown, Error>
 >()
 expectTypeOf<QueryState>().toEqualTypeOf<QueryState<unknown, Error>>()
+expectTypeOf<QuerySnapshot>().toEqualTypeOf<
+  QuerySnapshot<unknown, Error, QueryKey>
+>()
 expectTypeOf<QueryOptions>().toEqualTypeOf<
   QueryOptions<unknown, Error, unknown, QueryKey>
 >()
@@ -111,7 +138,8 @@ expectTypeOf<QueryOptions<Todo[]>>().toEqualTypeOf<
 >()
 expectTypeOf<QueryFunction>().toEqualTypeOf<QueryFunction<unknown, QueryKey>>()
 expectTypeOf<PlaceholderDataFunction>().toEqualTypeOf<
-  PlaceholderDataFunction<unknown, unknown, QueryKey>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  PlaceholderDataFunction<unknown, any, QueryKey>
 >()
 
 // An option that takes a function of the query can be written once for any
@@ -162,6 +190,18 @@ const filled = injectQuery(() => ({
 }))
 
 expectTypeOf(filled.error()).toEqualTypeOf<Error | null>()
+
+// So does a function whose parameter is typed by hand, with the data alone or
+// with no type arguments.
+const typedByHand = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  enabled: (query: QuerySnapshot<Todo[]>) => query.state.status !== 'error',
+  refetchOnWindowFocus: (query: QuerySnapshot) =>
+    query.state.status !== 'error',
+}))
+
+expectTypeOf(typedByHand.error()).toEqualTypeOf<Error | null>()
 
 // Given an error type, each of the four types gives the query that error type,
 // like the query's own type arguments do.

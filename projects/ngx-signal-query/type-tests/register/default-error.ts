@@ -716,12 +716,30 @@ withDefaultOptions({
 })
 
 withQueryCache({
-  onError: (error) => {
+  onSuccess: (_data, query) => {
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<unknown, HttpErrorResponse>
+    >()
+  },
+  onError: (error, query) => {
     expectTypeOf(error).toEqualTypeOf<HttpErrorResponse>()
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<unknown, HttpErrorResponse>
+    >()
   },
-  onSettled: (_data, error) => {
+  onSettled: (_data, error, query) => {
     expectTypeOf(error).toEqualTypeOf<HttpErrorResponse | null>()
+    expectTypeOf(query).toEqualTypeOf<
+      QuerySnapshot<unknown, HttpErrorResponse>
+    >()
   },
+})
+
+// The query that an event holds has the declared type too.
+client.queryEvents.subscribe((event) => {
+  expectTypeOf(event.query).toEqualTypeOf<
+    QuerySnapshot<unknown, HttpErrorResponse>
+  >()
 })
 
 withMutationCache({
@@ -738,6 +756,9 @@ withMutationCache({
 // Each of these types, with its error type left out, has the declared one.
 expectTypeOf<QueryState>().toEqualTypeOf<
   QueryState<unknown, HttpErrorResponse>
+>()
+expectTypeOf<QuerySnapshot>().toEqualTypeOf<
+  QuerySnapshot<unknown, HttpErrorResponse>
 >()
 expectTypeOf<QueryOptions>().toEqualTypeOf<
   QueryOptions<unknown, HttpErrorResponse>
