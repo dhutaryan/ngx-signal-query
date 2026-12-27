@@ -562,7 +562,11 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
    * showing the query from an effect, which mustn't come to depend on the
    * state that way.
    */
-  snapshot(): QuerySnapshot<TData, TError> {
+  // The error is any: the options' functions take it with the query's own
+  // type, but the callbacks and the subscribers take it typed DefaultError,
+  // whatever the query's own type is.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  snapshot(): QuerySnapshot<TData, any> {
     return {
       queryKey: this.key,
       queryHash: this.queryHash,
