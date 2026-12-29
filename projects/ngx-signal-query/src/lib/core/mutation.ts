@@ -82,7 +82,7 @@ export type MutationFilters = {
  */
 export type MutationState<
   TData = unknown,
-  TError = unknown,
+  TError = DefaultError,
   TVariables = unknown,
   TContext = unknown,
 > = {
@@ -254,10 +254,15 @@ export type DefaultedMutationOptions<TData, TError, TVariables, TContext> =
  * {@link QueryClient.mutationEvents}) get it: its state when they're called,
  * still `'pending'` while the hooks run, and the `meta` and `mutationKey` of
  * its options.
+ *
+ * Left out, the error type is {@link DefaultError}, as for a mutation that
+ * names none, and the other types are `unknown`. The callbacks and the events
+ * get every run typed that way, whatever its mutation's own types are, and so
+ * does `select`, unless its parameter names other types.
  */
 export type MutationSnapshot<
   TData = unknown,
-  TError = unknown,
+  TError = DefaultError,
   TVariables = unknown,
   TContext = unknown,
 > = {
@@ -673,11 +678,14 @@ export class Mutation<
    * field, so an app's test that compares a whole snapshot doesn't have to
    * list it.
    */
-  snapshot(): MutationSnapshot<TData, TError, TVariables, TContext> {
+  snapshot(): MutationSnapshot {
     const { meta, mutationKey } = this.#options
 
     return {
-      state: this.state(),
+      // The snapshot types the error as DefaultError (see MutationSnapshot):
+      // the cast trusts whoever gets it to take this run's error, whatever its
+      // type.
+      state: this.state() as MutationState,
       meta,
       ...(mutationKey && { mutationKey }),
     }

@@ -13,16 +13,19 @@ import {
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string }
+// The error type of a mutation that names its own.
+type ApiError = { code: string; status: number }
 
 declare const http: HttpClient
 declare const injector: Injector
 
 const todoId = signal(1)
 
-// Without select, each item is a run's state. The filters can match any
-// mutation, so its types are unknown, and it's read-only, like the state a
-// cache callback gets.
-type AnyState = Readonly<MutationState<unknown, unknown, unknown, unknown>>
+// Without select, each item is a run's state, read-only like the one a cache
+// callback gets. The filters can match any mutation, so the data, the variables
+// and the context are unknown, and the error is an Error, the error type of a
+// mutation that names none.
+type AnyState = Readonly<MutationState<unknown, Error, unknown, unknown>>
 
 expectTypeOf(injectMutationState()).toEqualTypeOf<Signal<AnyState[]>>()
 expectTypeOf(injectMutationState(undefined, { injector })).toEqualTypeOf<
@@ -37,18 +40,28 @@ expectTypeOf(
 // @ts-expect-error -- an item is the run's own state, which can't be changed
 injectMutationState()()[0].status = 'idle'
 
+// The error is typed, so a list of the runs that failed can say why.
+const failed = injectMutationState(() => ({ filters: { status: 'error' } }))
+
+expectTypeOf(failed().map((run) => run.error?.message)).toEqualTypeOf<
+  Array<string | undefined>
+>()
+expectTypeOf(failed()[0].failureReason).toEqualTypeOf<Error | null>()
+
 // select gets the run the way the cache callbacks get it: its state, meta
 // and key.
 injectMutationState(() => ({
   select: (mutation) => {
-    expectTypeOf(mutation).toEqualTypeOf<MutationSnapshot>()
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, Error, unknown, unknown>
+    >()
     expectTypeOf(mutation.mutationKey).toEqualTypeOf<MutationKey | undefined>()
 
     return mutation.state.submittedAt
   },
 }))
 
-// Each item is what select returns. The types are unknown there, so select
+// Each item is what select returns. The variables are unknown there, so select
 // says what it expects.
 expectTypeOf(
   injectMutationState(() => ({
@@ -76,6 +89,23 @@ expectTypeOf(
       mutation.state.variables,
   })),
 ).toEqualTypeOf<Signal<Array<number | undefined>>>()
+
+// It may name any error type, not only an Error.
+expectTypeOf(
+  injectMutationState(() => ({
+    select: (mutation: MutationSnapshot<void, ApiError, number>) =>
+      mutation.state.error?.code,
+  })),
+).toEqualTypeOf<Signal<Array<string | undefined>>>()
+
+// It may also take more than a run, like a helper that has a label for no run.
+declare function labelOf(
+  run: MutationSnapshot<Todo, ApiError, Todo> | undefined,
+): string
+
+expectTypeOf(injectMutationState(() => ({ select: labelOf }))).toEqualTypeOf<
+  Signal<string[]>
+>()
 
 // @ts-expect-error -- select gets a run's snapshot, not just any object
 injectMutationState(() => ({
@@ -121,6 +151,17 @@ const deleting: MutationStateOptions<number> = {
 
 expectTypeOf(injectMutationState(() => deleting)).toEqualTypeOf<
   Signal<number[]>
+>()
+
+// Their second type argument is what select's parameter would be: a snapshot
+// with the types of the runs, any error type included.
+const codes: MutationStateOptions<
+  string | undefined,
+  MutationSnapshot<void, ApiError, number>
+> = { select: (mutation) => mutation.state.error?.code }
+
+expectTypeOf(injectMutationState(() => codes)).toEqualTypeOf<
+  Signal<Array<string | undefined>>
 >()
 
 // Without type arguments, they list the states.
