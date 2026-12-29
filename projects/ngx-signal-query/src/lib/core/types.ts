@@ -916,7 +916,62 @@ export type RefetchOptions = {
   cancelRefetch?: boolean
 }
 
+/**
+ * A status check of a result, such as a query's `isSuccess()`: a signal of a
+ * boolean that also narrows the result, in code and in templates. Where it's
+ * `true`, the values that come with the status lose the `undefined` or `null`
+ * that stands for no value: `todos.data()` inside `@if (todos.isSuccess())`.
+ *
+ * TypeScript doesn't know that the result is live: the narrower types stay for
+ * the whole branch, though the status may change meanwhile.
+ * - After an `await`, take what the awaited call gives, such as the data that
+ *   `refetch()` resolves with. The same check asked again there leaves `never`
+ *   in its `else`.
+ * - A template reads a block's content after its check. A component created in
+ *   between may have a failed query fetched again, and `error()` is `null` by
+ *   then. `@if (todos.error(); as error)` reads it once.
+ *
+ * @typeParam TResult - The result that the check narrows.
+ * @typeParam TValues - What the result's signals hold in that status, by name.
+ */
+// An interface, since TypeScript 5.5, the oldest that Angular 19 takes, allows
+// `this is …` nowhere else.
+export interface StatusCheck<TResult, TValues> extends Signal<boolean> {
+  /**
+   * Whether the result has this status. Where it does, the values that come
+   * with the status have narrower types (see {@link StatusCheck}).
+   */
+  // It narrows a result, a part of one, and an object that a result is spread
+  // into: what has signals and functions alone, or at least under all of the
+  // result's names. A class that keeps a check in a field has neither, as
+  // TypeScript never takes a class for a `Record<string, …>`. So the check is a
+  // plain signal there, and the other fields of the class keep their types,
+  // such as an `error: string | null`. The void is for a check that's called on
+  // its own.
+  (
+    this: Record<string, Callable> | Record<keyof TResult, Callable> | void,
+  ): this is InStatus<TResult, TValues>
+}
+
+// What each field of a result is: a signal or a function.
+type Callable = (...args: never) => unknown
+
+/**
+ * `TResult` while it has one status (see {@link StatusCheck}): the same result,
+ * whose signals named in `TValues` hold those values.
+ */
+// One mapped type, not an intersection with the narrower signals: each of them
+// would then be both signals, and calling it gives the first one's type.
+export type InStatus<TResult, TValues> = {
+  [K in keyof TResult]: K extends keyof TValues
+    ? Signal<TValues[K]>
+    : TResult[K]
+}
+
 /** Reactive result returned by {@link injectQuery}; every field is a signal. */
+// It isn't a union by status, while InfiniteQueryResult is, both as in
+// TanStack. An interface couldn't extend a union, nor could a function give the
+// result back with a signal of its own.
 export type QueryResult<TData = unknown, TError = DefaultError> = {
   /**
    * Last resolved data, or what `select` makes of it, or `undefined` before
@@ -979,10 +1034,22 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
   isRefetching: Signal<boolean>
   /** Whether status is `'pending'` (no data resolved yet). */
   isPending: Signal<boolean>
-  /** Whether status is `'success'`. */
-  isSuccess: Signal<boolean>
-  /** Whether status is `'error'`. */
-  isError: Signal<boolean>
+  /**
+   * Whether status is `'success'`. Narrows `data()` where it's `true` (see
+   * {@link StatusCheck}).
+   */
+  isSuccess: StatusCheck<
+    QueryResult<TData, TError>,
+    { status: 'success'; data: TData }
+  >
+  /**
+   * Whether status is `'error'`. Narrows `error()` where it's `true` (see
+   * {@link StatusCheck}).
+   */
+  isError: StatusCheck<
+    QueryResult<TData, TError>,
+    { status: 'error'; error: TError }
+  >
   /**
    * Whether the query failed with no data to show: `isError()` with `data()`
    * `undefined`, such as after a failed first load. While the query is tried
@@ -1074,9 +1141,11 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
  */
 // Omit, not an intersection with QueryResult: data would then be both
 // signals, and calling it gives the first one's type, TData | undefined.
+// isError is here again, since a check narrows the result that it names.
+// isSuccess has nothing to narrow here.
 export type DefinedQueryResult<TData = unknown, TError = DefaultError> = Omit<
   QueryResult<TData, TError>,
-  'data'
+  'data' | 'isError'
 > & {
   /**
    * The query's data, or what `select` makes of it, from the first read on:
@@ -1086,6 +1155,14 @@ export type DefinedQueryResult<TData = unknown, TError = DefaultError> = Omit<
    * whatever the type says.
    */
   data: Signal<TData>
+  /**
+   * Whether status is `'error'`. Narrows `error()` where it's `true` (see
+   * {@link StatusCheck}).
+   */
+  isError: StatusCheck<
+    DefinedQueryResult<TData, TError>,
+    { status: 'error'; error: TError }
+  >
 }
 
 /**
@@ -1147,12 +1224,42 @@ export type DefinedInitialDataInfiniteOptions<
  * Reactive result returned by {@link injectInfiniteQuery}: a query's result
  * (see {@link QueryResult}), whose data is the pages, or what `select` makes of
  * them, and what fetches the pages around them. Every field but the functions
- * is a signal.
+ * is a signal (see {@link InfiniteQuerySignals}).
+ *
+ * It's a union of the list's statuses, so a check that's `false` narrows it
+ * too. After `@if (todos.isPending())` and `@else if (todos.isError())`, the
+ * last `@else` has the pages.
  */
 export type InfiniteQueryResult<
   TData = InfiniteData<unknown>,
   TError = DefaultError,
-> = QueryResult<TData, TError> & {
+> =
+  | InStatus<InfiniteQuerySignals<TData, TError>, { status: 'pending' }>
+  | InStatus<
+      InfiniteQuerySignals<TData, TError>,
+      { status: 'error'; error: TError }
+    >
+  | InStatus<
+      InfiniteQuerySignals<TData, TError>,
+      { status: 'success'; data: TData }
+    >
+
+/**
+ * The signals and functions of an {@link InfiniteQueryResult}, whatever its
+ * status. An interface can extend this type, but not that union.
+ */
+// isSuccess and isError are those of QueryResult, and narrow a list all the
+// same: in a union, a check keeps the members that fit it, with all they have.
+export type InfiniteQuerySignals<
+  TData = InfiniteData<unknown>,
+  TError = DefaultError,
+> = Omit<QueryResult<TData, TError>, 'isPending'> & {
+  /**
+   * Whether status is `'pending'` (no pages yet). Where it's `false`, it
+   * narrows the result to the other two statuses (see
+   * {@link InfiniteQueryResult}).
+   */
+  isPending: StatusCheck<QueryResult<TData, TError>, { status: 'pending' }>
   /**
    * Fetches the page after the last one, with the param `getNextPageParam`
    * gives, and adds it to the pages. A fetch of the query already in flight
@@ -1213,25 +1320,28 @@ export type InfiniteQueryResult<
 
 /**
  * The result {@link injectInfiniteQuery} gives for a list whose `initialData`
- * always seeds it (see {@link DefinedInitialDataInfiniteOptions}): the
- * signals and functions of an {@link InfiniteQueryResult}, with `data()`
- * holding the pages from the first read, never `undefined` in its type. It
- * fits wherever an `InfiniteQueryResult` does.
+ * always seeds it (see {@link DefinedInitialDataInfiniteOptions}): an
+ * {@link InfiniteQueryResult} with `data()` of the type `TData` rather than
+ * `TData | undefined`. It fits wherever an `InfiniteQueryResult` does.
  */
-// Omit, like DefinedQueryResult: an intersection would give data() the type
-// TData | undefined.
+// 'pending' stays among the statuses, though such a list is never pending: a
+// template that compares status() with it still compiles.
 export type DefinedInfiniteQueryResult<
   TData = InfiniteData<unknown>,
   TError = DefaultError,
-> = Omit<InfiniteQueryResult<TData, TError>, 'data'> & {
-  /**
-   * The pages and their params, or what `select` makes of them, from the first
-   * read on: those the query holds, or the seed whenever it holds none. A
-   * `select` that throws before it has given a value leaves it `undefined`,
-   * whatever the type says.
-   */
-  data: Signal<TData>
-}
+> =
+  | InStatus<SeededSignals<TData, TError>, { status: 'pending' }>
+  | InStatus<SeededSignals<TData, TError>, { status: 'error'; error: TError }>
+  | InStatus<SeededSignals<TData, TError>, { status: 'success' }>
+
+// What such a list holds in every status: data and isError are those of a
+// seeded query, so that the list fits where one of its pages does. Not
+// exported, so that the API docs don't list it as a type of its own.
+type SeededSignals<TData, TError> = Omit<
+  InfiniteQuerySignals<TData, TError>,
+  'data' | 'isError'
+> &
+  Pick<DefinedQueryResult<TData, TError>, 'data' | 'isError'>
 
 /** Default query options applied to every query unless overridden per-query. */
 export interface DefaultQueryOptions {

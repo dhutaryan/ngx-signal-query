@@ -1,10 +1,12 @@
 // Type tests for what a call of mutate() or mutateAsync() takes, its
-// variables and its callbacks, and for the result's context() and
-// submittedAt(): compiled by `pnpm test:types`, never run.
+// variables and its callbacks, and for the result's context(), submittedAt()
+// and status checks: compiled by `pnpm test:types`, never run.
 import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
+import type { Signal } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
 import {
   injectMutation,
+  injectQuery,
   mutationOptions,
   type MutateOptions,
   type MutationResult,
@@ -197,6 +199,92 @@ rename.mutate(change, reactions)
 expectTypeOf<
   Parameters<NonNullable<MutateOptions<Todo, Error, Change>['onSuccess']>>[2]
 >().toBeUnknown()
+
+// isPending(), isSuccess() and isError()
+
+// Once a run has started, variables() is what mutate() was called with, so
+// inside each check it has no undefined in its type. Nor has data() inside
+// isSuccess(), and error() has no null inside isError().
+if (rename.isPending()) {
+  expectTypeOf(rename.variables()).toEqualTypeOf<Change>()
+}
+
+if (rename.isSuccess()) {
+  expectTypeOf(rename.data()).toEqualTypeOf<Todo>()
+  expectTypeOf(rename.variables()).toEqualTypeOf<Change>()
+}
+
+if (rename.isError()) {
+  expectTypeOf(rename.error()).toEqualTypeOf<Error>()
+  expectTypeOf(rename.variables()).toEqualTypeOf<Change>()
+}
+
+// So a Retry button passes them on.
+if (rename.isError()) rename.mutate(rename.variables())
+
+// The same with the error type written out. Variables that may be undefined
+// stay so.
+if (save.isError()) {
+  expectTypeOf(save.error()).toEqualTypeOf<HttpErrorResponse>()
+}
+
+if (addTodo.isPending()) {
+  expectTypeOf(addTodo.variables()).toEqualTypeOf<string | undefined>()
+}
+
+// The other values keep their types inside a check: the result is live, so
+// they may change while something is awaited there.
+if (rename.isPending()) {
+  expectTypeOf(rename.data()).toEqualTypeOf<Todo | undefined>()
+  expectTypeOf(rename.error()).toEqualTypeOf<Error | null>()
+}
+
+if (rename.isSuccess()) {
+  expectTypeOf(rename.error()).toEqualTypeOf<Error | null>()
+}
+
+if (rename.isError()) {
+  expectTypeOf(rename.data()).toEqualTypeOf<Todo | undefined>()
+}
+
+// isIdle() is a plain signal, which narrows nothing. So is isPaused() (see
+// mutation-scope.ts).
+expectTypeOf(rename.isIdle).toEqualTypeOf<Signal<boolean>>()
+
+// One condition goes over a query and a mutation, and over their checks.
+const list = injectQuery(() => ({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+}))
+
+expectTypeOf(
+  [list, rename].some((result) => result.isPending()),
+).toEqualTypeOf<boolean>()
+expectTypeOf(
+  [list.isError, rename.isError].some((failed) => failed()),
+).toEqualTypeOf<boolean>()
+
+// Where a check has nothing to take away, the else still reads the result: for
+// a mutation with neither variables nor data, and for an error typed unknown.
+const clear = injectMutation(() => ({
+  mutationFn: () => http.delete<void>('/api/todos'),
+}))
+
+if (clear.isPending()) {
+  expectTypeOf(clear.variables()).toEqualTypeOf<void>()
+} else if (clear.isSuccess()) {
+  expectTypeOf(clear.data()).toEqualTypeOf<void>()
+} else {
+  expectTypeOf(clear.error()).toEqualTypeOf<Error | null>()
+}
+
+declare const untyped: MutationResult<unknown, unknown, unknown>
+
+if (untyped.isError()) {
+  expectTypeOf(untyped.error()).toBeUnknown()
+} else {
+  expectTypeOf(untyped.data()).toBeUnknown()
+}
 
 // Mistakes
 

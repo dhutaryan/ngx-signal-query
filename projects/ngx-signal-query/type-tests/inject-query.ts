@@ -1,6 +1,6 @@
 // Type tests for injectQuery: compiled by `pnpm test:types`, never run.
 import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
-import type { Injector } from '@angular/core'
+import { computed, type Injector, type Signal } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
 import {
   injectQuery,
@@ -90,8 +90,8 @@ const seeded = injectQuery(() => ({
 }))
 
 expectTypeOf(seeded.data()).toEqualTypeOf<Todo[]>()
-// Only data() differs from a QueryResult: the other signals are the same,
-// such as fetchStatus() and the error fields.
+// The other signals hold what a QueryResult's do, such as fetchStatus() and
+// the error fields.
 expectTypeOf(seeded.fetchStatus()).toEqualTypeOf<FetchStatus>()
 expectTypeOf(seeded.isRefetchError()).toEqualTypeOf<boolean>()
 expectTypeOf(seeded.errorUpdatedAt()).toEqualTypeOf<number>()
@@ -198,8 +198,8 @@ const maybeSeeded = injectQuery(() => ({
 
 expectTypeOf(maybeSeeded.data()).toEqualTypeOf<Todo[] | undefined>()
 
-// Only data() changes: status() and the flags keep their types, so a check
-// for 'pending' still compiles, and refetch() resolves with data that may be
+// status() and the flags give what they do for any query, so a check for
+// 'pending' still compiles, and refetch() resolves with data that may be
 // undefined, like any query's refetch().
 expectTypeOf(seeded.status()).toEqualTypeOf<QueryStatus>()
 expectTypeOf(seeded.isPending()).toEqualTypeOf<boolean>()
@@ -1019,3 +1019,122 @@ injectQuery(() => ({
   retryOnMount: retryTodo,
   enabled: retryTodo,
 }))
+
+// isSuccess() and isError()
+
+// Inside a check, the value that its status is about has no undefined or null
+// in its type: data() inside isSuccess(), error() inside isError().
+if (todos.isSuccess()) {
+  expectTypeOf(todos.data()).toEqualTypeOf<Todo[]>()
+}
+
+if (todos.isError()) {
+  expectTypeOf(todos.error()).toEqualTypeOf<Error>()
+}
+
+// The same for what select gives, and with the error type written out.
+if (typedCount.isSuccess()) {
+  expectTypeOf(typedCount.data()).toEqualTypeOf<number>()
+} else if (typedCount.isError()) {
+  expectTypeOf(typedCount.error()).toEqualTypeOf<HttpErrorResponse>()
+}
+
+// And for a seeded query, whose data() has no undefined anywhere.
+if (seeded.isError()) {
+  expectTypeOf(seeded.error()).toEqualTypeOf<Error>()
+  expectTypeOf(seeded.data()).toEqualTypeOf<Todo[]>()
+}
+
+// The other values keep their types inside a check. The result is live, so a
+// refetch that's awaited there may change them.
+if (todos.isSuccess()) {
+  expectTypeOf(todos.error()).toEqualTypeOf<Error | null>()
+}
+
+if (todos.isError()) {
+  expectTypeOf(todos.data()).toEqualTypeOf<Todo[] | undefined>()
+}
+
+// The other checks are plain signals, which narrow nothing. Inside isPending()
+// there's no data to read. And if isLoadingError() narrowed like isError()
+// does, its else inside isError() would be never.
+expectTypeOf(todos.isPending).toEqualTypeOf<Signal<boolean>>()
+expectTypeOf(todos.isLoadingError).toEqualTypeOf<Signal<boolean>>()
+expectTypeOf(todos.isRefetchError).toEqualTypeOf<Signal<boolean>>()
+
+// A check is still a signal, so it goes where one of a boolean does.
+expectTypeOf(todos.isSuccess).toExtend<Signal<boolean>>()
+expectTypeOf(computed(todos.isSuccess)).toEqualTypeOf<Signal<boolean>>()
+
+// A function that takes any query's result narrows it too, whatever the data
+// type.
+const textOf = <T>(
+  query: QueryResult<T>,
+  toText: (data: T) => string,
+): string => {
+  if (query.isSuccess()) return toText(query.data())
+  if (query.isError()) return query.error().message
+
+  return 'Loading…'
+}
+
+textOf(todos, (list) => `${list.length} todos`)
+
+// And one that takes a part of a result.
+const countOf = (
+  query: Pick<QueryResult<Todo[]>, 'data' | 'isSuccess'>,
+): number => (query.isSuccess() ? query.data().length : 0)
+
+countOf(todos)
+
+// Where a check has nothing to take away, the else still reads the result: for
+// an error typed unknown, or when select may give undefined.
+declare const unknownQuery: QueryResult<unknown, unknown>
+
+if (unknownQuery.isError()) {
+  expectTypeOf(unknownQuery.error()).toBeUnknown()
+} else {
+  expectTypeOf(unknownQuery.data()).toBeUnknown()
+}
+
+if (seededTodo.isSuccess()) {
+  expectTypeOf(seededTodo.data()).toEqualTypeOf<Todo | undefined>()
+} else {
+  expectTypeOf(seededTodo.error()).toEqualTypeOf<Error | null>()
+}
+
+// A class that keeps a check in a field of its own keeps the types of its other
+// fields inside it, also of those that are named like a signal of the result.
+export class TodosPage {
+  readonly failed = todos.isError
+  error: string | null = null
+  // eslint-disable-next-line no-restricted-syntax
+  private status = 'draft'
+
+  report(): void {
+    if (!this.failed()) return
+
+    expectTypeOf(this.status).toEqualTypeOf<string>()
+    this.status = 'failed'
+    this.error = "Couldn't load the todos"
+  }
+}
+
+// So does an object with a plain field.
+const banner = { failed: todos.isError, error: '' }
+
+if (banner.failed()) banner.error = "Couldn't load the todos"
+
+// The result is one object type, not a union by status. So a type can extend
+// it, and a function can give it back with a signal of its own.
+interface TodosView extends QueryResult<Todo[]> {
+  title: string
+}
+
+const openOnly = (query: QueryResult<Todo[]>): QueryResult<Todo[]> => ({
+  ...query,
+  data: computed(() => query.data()?.filter((todo) => !todo.done)),
+})
+
+expectTypeOf<TodosView>().toExtend<QueryResult<Todo[]>>()
+expectTypeOf(openOnly(todos).data()).toEqualTypeOf<Todo[] | undefined>()

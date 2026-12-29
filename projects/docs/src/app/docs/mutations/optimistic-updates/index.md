@@ -40,7 +40,7 @@ export class TodosComponent {
 @if (addTodo.isError()) {
   <p class="error">
     Couldn't add “{{ addTodo.variables() }}”.
-    <button (click)="addTodo.mutate(addTodo.variables()!)">Retry</button>
+    <button (click)="addTodo.mutate(addTodo.variables())">Retry</button>
   </p>
 }
 ```

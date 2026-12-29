@@ -18,6 +18,7 @@ import {
   type InfiniteQueryFunction,
   type InfiniteQueryOptions,
   type InfiniteQueryResult,
+  type InfiniteQuerySignals,
   type MutateOptions,
   type MutationOptions,
   type MutationResult,
@@ -278,6 +279,9 @@ expectTypeOf<InfiniteQueryOptions<Todo[]>>().toEqualTypeOf<
 >()
 expectTypeOf<InfiniteQueryResult>().toEqualTypeOf<
   InfiniteQueryResult<InfiniteData<unknown>, Error>
+>()
+expectTypeOf<InfiniteQuerySignals>().toEqualTypeOf<
+  InfiniteQuerySignals<InfiniteData<unknown>, Error>
 >()
 expectTypeOf<DefinedInfiniteQueryResult>().toEqualTypeOf<
   DefinedInfiniteQueryResult<InfiniteData<unknown>, Error>

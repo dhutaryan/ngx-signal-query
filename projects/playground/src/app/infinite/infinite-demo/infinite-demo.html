@@ -82,7 +82,7 @@
     @if (todos.isLoading()) {
       <p class="state">loading the first page…</p>
     } @else if (todos.isError() && !todos.data()) {
-      <p class="state bad">failed: {{ todos.error()?.message }}</p>
+      <p class="state bad">failed: {{ todos.error().message }}</p>
     }
     @for (page of pages(); track $index) {
       <div class="page">

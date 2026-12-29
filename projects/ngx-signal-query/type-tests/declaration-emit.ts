@@ -8,6 +8,7 @@ import { inject, Injectable } from '@angular/core'
 import {
   infiniteQueryOptions,
   injectInfiniteQuery,
+  injectMutation,
   injectQueries,
   injectQuery,
   mutationOptions,
@@ -98,6 +99,14 @@ export class SavedTodosComponent {
 export class TodoCountComponent {
   readonly count = injectQuery(() => todoCount)
   readonly pageCount = injectInfiniteQuery(() => todoPageCount)
+}
+
+// And a store that hands out status checks, each under a name of its own.
+export class TodoStore {
+  readonly loaded = injectQuery(() => todos).isSuccess
+  readonly failed = injectQuery(() => todos).isError
+  readonly pagesPending = injectInfiniteQuery(() => todoPages).isPending
+  readonly saving = injectMutation(() => updateTodo).isPending
 }
 
 // And a component's list of different queries.

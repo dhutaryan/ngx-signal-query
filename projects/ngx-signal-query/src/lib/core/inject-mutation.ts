@@ -18,6 +18,7 @@ import {
   type MutationResult,
   getInitialState,
 } from './mutation'
+import { statusCheck } from './status-check'
 import type { DefaultError } from './types'
 import { hashKey } from './utils'
 
@@ -256,10 +257,10 @@ export function injectMutation<
       context: computed(() => state().context),
       status: computed(() => state().status),
       isIdle: computed(() => state().status === 'idle'),
-      isPending: computed(() => state().status === 'pending'),
+      isPending: statusCheck(computed(() => state().status === 'pending')),
       isPaused: computed(() => state().isPaused),
-      isSuccess: computed(() => state().status === 'success'),
-      isError: computed(() => state().status === 'error'),
+      isSuccess: statusCheck(computed(() => state().status === 'success')),
+      isError: statusCheck(computed(() => state().status === 'error')),
       failureCount: computed(() => state().failureCount),
       failureReason: computed(() => state().failureReason as TError | null),
       submittedAt: computed(() => state().submittedAt),

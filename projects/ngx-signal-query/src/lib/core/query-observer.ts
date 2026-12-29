@@ -23,6 +23,7 @@ import {
   type QuerySubscriber,
 } from './query'
 import { type ResultState, applySelect } from './select'
+import { statusCheck } from './status-check'
 import type {
   DefaultError,
   DefaultedQueryOptions,
@@ -830,8 +831,8 @@ export function createQueryObserver<
         resultState().status !== 'pending',
     ),
     isPending: computed(() => resultState().status === 'pending'),
-    isSuccess: computed(() => resultState().status === 'success'),
-    isError: computed(() => resultState().status === 'error'),
+    isSuccess: statusCheck(computed(() => resultState().status === 'success')),
+    isError: statusCheck(computed(() => resultState().status === 'error')),
     // A placeholder shows only while the query is 'pending', so in 'error'
     // resultState() holds the query's own data, or what select gave for it.
     isLoadingError: computed(

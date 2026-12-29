@@ -62,7 +62,7 @@ The first page loads as any query's data does. The pages after it come from `fet
 - `isFetchingNextPage()` is `true` while the next page loads, and `isRefetching()` while the whole list is fetched again with pages on screen: each leaves the other out. `isFetching()` is `true` for both.
 - `fetchNextPage()` resolves with `data` and `error` as the signals hold them once it's done, as `refetch()` does. By default it never rejects: a failure shows in `error()`. With `throwOnError: true` it rejects like `refetch()`, also with the error of a refetch of the list that it waits for.
 
-Everything else is a query's: `status()`, `isPending()`, `error()`, `refetch()`, and options such as `staleTime`, `enabled` and `retry`.
+Everything else is a query's: `status()`, `isPending()`, `error()`, `refetch()`, and options such as `staleTime`, `enabled` and `retry`. The checks narrow the types as [a query's do](/queries/overview#rendering-a-query), and here in a plain `@else` too: after `@if (todos.isPending())` and `@else if (todos.isError())`, it has the pages in `todos.data()`.
 
 ## One fetch at a time
 
