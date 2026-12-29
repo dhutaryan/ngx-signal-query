@@ -106,7 +106,7 @@ export class TodoList {
 
 {% endraw %}
 
-`select` gets each run the way the [global callbacks](/query-client/global-callbacks) do: its `state`, `meta` and `mutationKey`. The filters can match any mutation, so its types are `unknown` there. Say what you expect with `as`, as above, or in the type of its parameter: `(mutation: MutationSnapshot<void, Error, number>) => mutation.state.variables` gives `number | undefined`. Nothing checks either against the mutations the filters match. Without `select`, each item is the run's state.
+`select` gets each run the way the [global callbacks](/query-client/global-callbacks) do: its `state`, `meta` and `mutationKey`. The filters can match any mutation, so its data, variables and context are `unknown` there, and its error is typed `Error`, unless you [declare another type](/queries/query-functions). Say what you expect with `as`, as above, or in the type of `select`'s parameter: `(mutation: MutationSnapshot<void, Error, number>) => mutation.state.variables` gives `number | undefined`. Nothing checks either against the mutations the filters match. Without `select`, each item is the run's state.
 
 The filters take a `status`, unlike those of the counters, and a definition's key fits them, such as `this.#todos.remove().mutationKey`. They're a function, read the way a query's options are, so they can use an input, and the list follows it. Outside an injection context, pass an injector after them, as for `injectIsMutating`.
 

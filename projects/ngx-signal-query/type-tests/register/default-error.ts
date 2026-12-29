@@ -8,6 +8,7 @@ import {
   infiniteQueryOptions,
   injectInfiniteQuery,
   injectMutation,
+  injectMutationState,
   injectQueries,
   injectQuery,
   mutationOptions,
@@ -28,6 +29,9 @@ import {
   type MutateOptions,
   type MutationOptions,
   type MutationResult,
+  type MutationSnapshot,
+  type MutationState,
+  type MutationStateOptions,
   type QueryBooleanOption,
   type QueryClient,
   type QueryKey,
@@ -743,13 +747,52 @@ client.queryEvents.subscribe((event) => {
 })
 
 withMutationCache({
-  onError: (error) => {
-    expectTypeOf(error).toEqualTypeOf<HttpErrorResponse>()
+  onMutate: (_variables, mutation) => {
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, HttpErrorResponse>
+    >()
   },
-  onSettled: (_data, error) => {
+  onSuccess: (_data, _variables, _context, mutation) => {
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, HttpErrorResponse>
+    >()
+  },
+  onError: (error, _variables, _context, mutation) => {
+    expectTypeOf(error).toEqualTypeOf<HttpErrorResponse>()
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, HttpErrorResponse>
+    >()
+  },
+  onSettled: (_data, error, _variables, _context, mutation) => {
     expectTypeOf(error).toEqualTypeOf<HttpErrorResponse | null>()
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, HttpErrorResponse>
+    >()
   },
 })
+
+// The run that an event holds has the declared type too.
+client.mutationEvents.subscribe((event) => {
+  expectTypeOf(event.mutation).toEqualTypeOf<
+    MutationSnapshot<unknown, HttpErrorResponse>
+  >()
+})
+
+// So does one that injectMutationState lists, in its state and in the snapshot
+// that select gets.
+expectTypeOf(injectMutationState()()[0]).toEqualTypeOf<
+  Readonly<MutationState<unknown, HttpErrorResponse>>
+>()
+
+injectMutationState(() => ({
+  select: (mutation) => {
+    expectTypeOf(mutation).toEqualTypeOf<
+      MutationSnapshot<unknown, HttpErrorResponse>
+    >()
+
+    return mutation.state.error?.status
+  },
+}))
 
 // Types
 
@@ -810,4 +853,16 @@ expectTypeOf<MutateOptions>().toEqualTypeOf<
 >()
 expectTypeOf<MutationResult>().toEqualTypeOf<
   MutationResult<unknown, HttpErrorResponse>
+>()
+expectTypeOf<MutationState>().toEqualTypeOf<
+  MutationState<unknown, HttpErrorResponse>
+>()
+expectTypeOf<MutationSnapshot>().toEqualTypeOf<
+  MutationSnapshot<unknown, HttpErrorResponse>
+>()
+expectTypeOf<MutationStateOptions>().toEqualTypeOf<
+  MutationStateOptions<
+    Readonly<MutationState<unknown, HttpErrorResponse>>,
+    MutationSnapshot<unknown, HttpErrorResponse>
+  >
 >()

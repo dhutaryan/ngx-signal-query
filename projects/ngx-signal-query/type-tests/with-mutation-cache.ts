@@ -68,7 +68,7 @@ withMutationCache({
 withMutationCache({
   onError: (_error, _variables, _context, mutation) => {
     expectTypeOf(mutation.state).toEqualTypeOf<
-      Readonly<MutationState<unknown, unknown, unknown, unknown>>
+      Readonly<MutationState<unknown, Error, unknown, unknown>>
     >()
     expectTypeOf(mutation.meta).toEqualTypeOf<
       Record<string, unknown> | undefined

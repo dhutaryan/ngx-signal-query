@@ -21,6 +21,7 @@ import {
   type MutateOptions,
   type MutationOptions,
   type MutationResult,
+  type MutationSnapshot,
   type MutationState,
   type PlaceholderDataFunction,
   type QueryBooleanOption,
@@ -68,9 +69,9 @@ expectTypeOf<MutateOptions>().toEqualTypeOf<
   MutateOptions<unknown, Error, void, unknown>
 >()
 
-// A run's state without type arguments is that of any run: its types are
-// unknown, as they are in the snapshot that select and the cache callbacks
-// get. So it takes every state the library hands out.
+// A run's state without type arguments is typed for any run, as it is in the
+// snapshot that select and the cache callbacks get: the error is an Error, and
+// the other types are unknown. So it takes each of the states below.
 declare function describeRun(run: MutationState): string
 
 injectMutationState()().map(describeRun)
@@ -83,7 +84,10 @@ withMutationCache({
 })
 
 expectTypeOf<MutationState>().toEqualTypeOf<
-  MutationState<unknown, unknown, unknown, unknown>
+  MutationState<unknown, Error, unknown, unknown>
+>()
+expectTypeOf<MutationSnapshot>().toEqualTypeOf<
+  MutationSnapshot<unknown, Error, unknown, unknown>
 >()
 
 // Queries

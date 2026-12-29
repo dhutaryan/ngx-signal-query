@@ -72,8 +72,12 @@ expectTypeOf<MutationCacheNotifyEvent['type']>().toEqualTypeOf<
 >()
 
 client.mutationEvents.subscribe((event) => {
-  // Each holds the run as a snapshot, typed for any mutation.
-  expectTypeOf(event.mutation).toEqualTypeOf<MutationSnapshot>()
+  // Each holds the run as a snapshot. One stream serves every mutation, so the
+  // data, the variables and the context are unknown, and the error is an Error,
+  // the error type of a mutation that names none.
+  expectTypeOf(event.mutation).toEqualTypeOf<
+    MutationSnapshot<unknown, Error, unknown, unknown>
+  >()
 
   // @ts-expect-error -- the event may be another one than removed
   void event.reason

@@ -27,8 +27,8 @@ import { replaceEqualDeep } from './utils'
  *   nothing checks them.
  */
 export type MutationStateOptions<
-  TResult = Readonly<MutationState<unknown, unknown, unknown, unknown>>,
-  TSnapshot extends MutationSnapshot = MutationSnapshot,
+  TResult = Readonly<MutationState>,
+  TSnapshot extends MutationSnapshot<unknown, unknown> = MutationSnapshot,
 > = {
   /**
    * The runs to list, by key and status (see {@link MutationFilters}).
@@ -60,8 +60,9 @@ export type MutationStateOptions<
  * way {@link injectQuery} calls its options, so the filters and `select` can
  * read a signal or an input. `select` gets each run the way the cache
  * callbacks do (see {@link MutationSnapshot}). The filters can match any
- * mutation, so its types are `unknown` there: say what you expect, with
- * `as` or in the type of its parameter.
+ * mutation, so its data, variables and context are `unknown` there, and its
+ * error is typed {@link DefaultError}: say what you expect, with `as` or in
+ * the type of `select`'s parameter.
  *
  * Like `data()`, the list stays the same array while the same runs are
  * listed with equal items, and an item keeps its reference while it's equal
@@ -91,8 +92,12 @@ export type MutationStateOptions<
  * ```
  */
 export function injectMutationState<
-  TResult = Readonly<MutationState<unknown, unknown, unknown, unknown>>,
-  TSnapshot extends MutationSnapshot = MutationSnapshot,
+  TResult = Readonly<MutationState>,
+  // For a select whose parameter takes more than a snapshot, such as
+  // `MutationSnapshot | undefined`, TypeScript uses this constraint as the type
+  // of the run: with any, it fits whatever types that parameter names.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  TSnapshot extends MutationSnapshot<any, any, any, any> = MutationSnapshot,
 >(
   optionsFn?: () => MutationStateOptions<TResult, TSnapshot>,
   options?: { injector?: Injector },
@@ -117,7 +122,8 @@ export function injectMutationState<
     const { filters, select } = optionsFn?.() ?? {}
     const next = cache.findAll(filters).map((run) => {
       // Unchecked casts: the filters can match any mutation, so nothing here
-      // can check the types that select's parameter or a type argument give.
+      // can check the types that select's parameter or a type argument give,
+      // or, without them, that the error is a DefaultError.
       const item = select
         ? select(run.snapshot() as TSnapshot)
         : (run.state() as TResult)
