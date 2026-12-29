@@ -13,6 +13,7 @@ import type {
   InfiniteData,
   InfiniteQueryOptions,
   InfiniteQueryResult,
+  InfiniteQuerySignals,
   QueryKey,
   WithoutSelect,
 } from './types'
@@ -306,7 +307,9 @@ export function injectInfiniteQuery<
 ): InfiniteQueryResult<TData, TError>
 
 // One implementation for all four signatures: they differ only in their
-// types. Its data is what select gives, or the pages without one.
+// types. Its data is what select gives, or the pages without one. Its result is
+// an InfiniteQuerySignals, which the signatures type as a union by status (see
+// InfiniteQueryResult).
 export function injectInfiniteQuery<
   TPage,
   TError = DefaultError,
@@ -322,7 +325,7 @@ export function injectInfiniteQuery<
     TPageParam
   >,
   options?: { injector?: Injector },
-): InfiniteQueryResult<InfiniteData<TPage, TPageParam> | TData, TError> {
+): InfiniteQuerySignals<InfiniteData<TPage, TPageParam> | TData, TError> {
   if (!options?.injector) assertInInjectionContext(injectInfiniteQuery)
 
   const injector = options?.injector ?? inject(Injector)

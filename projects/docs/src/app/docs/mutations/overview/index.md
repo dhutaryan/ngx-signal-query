@@ -40,7 +40,7 @@ A mutation has **four** states — one more than a query, because it starts out 
 | `'success'` | the last run succeeded; `data()` holds the result |
 | `'error'` | the last run failed; `error()` holds the failure |
 
-The matching booleans are `isIdle()`, `isPending()`, `isSuccess()` and `isError()`.
+The matching booleans are `isIdle()`, `isPending()`, `isSuccess()` and `isError()`. The last three narrow the types as well. Inside each, `variables()` has the type that `mutate()` takes. Inside `isSuccess()`, `data()` is the result, and inside `isError()`, `error()` is the failure, with no `undefined` or `null` to rule out.
 
 That `'idle'` state is the important difference from queries. A query with no data is `'pending'` — it _will_ fetch. A mutation with no data is `'idle'` — it's waiting for you.
 
@@ -52,11 +52,11 @@ That `'idle'` state is the important difference from queries. A query with no da
 </button>
 
 @if (addTodo.isError()) {
-  <p class="error">Couldn't save: {{ addTodo.error()?.message }}</p>
+  <p class="error">Couldn't save: {{ addTodo.error().message }}</p>
 }
 
 @if (addTodo.isSuccess()) {
-  <p class="ok">Added "{{ addTodo.data()?.title }}"</p>
+  <p class="ok">Added "{{ addTodo.data().title }}"</p>
 }
 ```
 
@@ -74,7 +74,7 @@ The result of a mutation sticks around after it finishes. `reset()` puts it back
 
 ```html
 @if (addTodo.isError()) {
-  <p class="error">{{ addTodo.error()?.message }}</p>
+  <p class="error">{{ addTodo.error().message }}</p>
   <button (click)="addTodo.reset()">Dismiss</button>
 }
 ```

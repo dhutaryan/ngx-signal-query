@@ -52,7 +52,7 @@ For convenience the same information is available as boolean signals, so you rar
 
 ## Rendering a query
 
-The simplest approach is a chain of boolean checks. Note that inside the `@if (todos.data(); as data)` block `data` is narrowed to `Todo[]` — no non-null assertions needed:
+The simplest approach is a chain of boolean checks. Two of them narrow the types as well: inside `isSuccess()`, `todos.data()` is `Todo[]`, and inside `isError()`, `todos.error()` is an `Error`, with no `undefined` or `null` to rule out:
 
 {% raw %}
 
@@ -60,21 +60,19 @@ The simplest approach is a chain of boolean checks. Note that inside the `@if (t
 @if (todos.isPending()) {
   <p>Loading…</p>
 } @else if (todos.isError()) {
-  <p>Something went wrong: {{ todos.error()?.message }}</p>
-} @else {
-  @if (todos.data(); as data) {
-    <ul>
-      @for (todo of data; track todo.id) {
-        <li>{{ todo.title }}</li>
-      }
-    </ul>
-  }
+  <p>Something went wrong: {{ todos.error().message }}</p>
+} @else if (todos.isSuccess()) {
+  <ul>
+    @for (todo of todos.data(); track todo.id) {
+      <li>{{ todo.title }}</li>
+    }
+  </ul>
 }
 ```
 
 {% endraw %}
 
-A query whose `initialData` always seeds it can do without the `@if (todos.data(); as data)` block: its `data()` is `Todo[]` from the first read, not `Todo[] | undefined`. See [Initial Data](/queries/initial-data).
+A plain `@else` at the end shows the same, but there `todos.data()` is still `Todo[] | undefined`. A query whose `initialData` always seeds it needs no check for its data: `data()` is `Todo[]` from the first read. See [Initial Data](/queries/initial-data).
 
 If you prefer, `@switch` on `status()` reads a little more explicitly:
 
@@ -186,7 +184,7 @@ export class EditTodoComponent {
   @if (todo.data(); as data) {
     <app-todo-form [todo]="data" />
   } @else if (todo.isError()) {
-    <p>Couldn't load the todo: {{ todo.error()?.message }}</p>
+    <p>Couldn't load the todo: {{ todo.error().message }}</p>
     <button (click)="todo.refetch()">Retry</button>
   } @else {
     <p>Loading…</p>
@@ -270,7 +268,7 @@ So a Retry button only has to call `refetch()`: the template shows "Loading…" 
 @if (todos.isPending()) {
   <p>Loading…</p>
 } @else if (todos.isError()) {
-  <p>Something went wrong: {{ todos.error()?.message }}</p>
+  <p>Something went wrong: {{ todos.error().message }}</p>
   <button (click)="todos.refetch()">Retry</button>
 } @else {
   <ul>
@@ -283,7 +281,7 @@ So a Retry button only has to call `refetch()`: the template shows "Loading…" 
 
 {% endraw %}
 
-This template shows the error in place of the data, even when the query has data from before. To keep that data on screen when a refetch fails, split `isError()` in two: `isLoadingError()` is `true` for a query that failed with no data, `isRefetchError()` for one that failed with data from before.
+This template shows the error in place of the data, even when the query has data from before. To keep that data on screen when a refetch fails, split `isError()` in two: `isLoadingError()` is `true` for a query that failed with no data, `isRefetchError()` for one that failed with data from before. These two don't narrow the types, so `error()` needs its `?.` there.
 
 {% raw %}
 

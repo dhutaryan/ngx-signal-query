@@ -1072,3 +1072,34 @@ const injectAll = (...args: Parameters<typeof injectQueries>) =>
 injectAll(() => ({
   queries: [{ queryKey: ['user'], queryFn: () => http.get<User>('/api/user') }],
 }))
+
+// isSuccess() and isError()
+
+// They narrow each result of the list, in a loop and in the condition of
+// filter().
+for (const todo of todos()) {
+  if (todo.isSuccess()) {
+    expectTypeOf(todo.data()).toEqualTypeOf<Todo>()
+  } else if (todo.isError()) {
+    expectTypeOf(todo.error()).toEqualTypeOf<Error>()
+  }
+}
+
+expectTypeOf(
+  todos()
+    .filter((todo) => todo.isSuccess())
+    .map((todo) => todo.data()),
+).toEqualTypeOf<Todo[]>()
+
+// Different queries in one list each keep their own data type.
+const [firstUser, firstTodo] = allResults()
+
+if (firstUser.isSuccess() && firstTodo.isSuccess()) {
+  expectTypeOf(firstUser.data()).toEqualTypeOf<User>()
+  expectTypeOf(firstTodo.data()).toEqualTypeOf<Todo>()
+}
+
+// And one condition goes over all of them.
+expectTypeOf(
+  allResults().some((result) => result.isError()),
+).toEqualTypeOf<boolean>()

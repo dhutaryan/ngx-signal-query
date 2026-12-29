@@ -72,7 +72,7 @@
           <strong>#{{ data.id }}</strong>
           {{ data.title }}
         } @else if (todo.isError()) {
-          {{ todo.error()?.message }}
+          {{ todo.error().message }}
         }
       </li>
     } @empty {

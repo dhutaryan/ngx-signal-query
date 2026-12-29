@@ -31,6 +31,7 @@ import type {
   MutationMeta,
   RetryDelayValue,
   RetryValue,
+  StatusCheck,
 } from './types'
 import { deferred, isPromiseLike } from './utils'
 import { requestOutsideZone } from './zone'
@@ -395,18 +396,34 @@ export type MutationResult<
   isIdle: Signal<boolean>
   /**
    * Whether the mutation is running, its hooks included, or waits for its
-   * turn in its scope.
+   * turn in its scope. Narrows `variables()` where it's `true` (see
+   * {@link StatusCheck}).
    */
-  isPending: Signal<boolean>
+  isPending: StatusCheck<
+    MutationResult<TData, TError, TVariables, TContext>,
+    { status: 'pending'; variables: TVariables }
+  >
   /**
    * Whether the latest run waits for its turn in its scope (see
    * {@link MutationOptions}): its write isn't sent yet.
    */
   isPaused: Signal<boolean>
-  /** Whether the last run succeeded. */
-  isSuccess: Signal<boolean>
-  /** Whether the last run failed. */
-  isError: Signal<boolean>
+  /**
+   * Whether the last run succeeded. Narrows `data()` and `variables()` where
+   * it's `true` (see {@link StatusCheck}).
+   */
+  isSuccess: StatusCheck<
+    MutationResult<TData, TError, TVariables, TContext>,
+    { status: 'success'; data: TData; variables: TVariables }
+  >
+  /**
+   * Whether the last run failed. Narrows `error()` and `variables()` where it's
+   * `true` (see {@link StatusCheck}).
+   */
+  isError: StatusCheck<
+    MutationResult<TData, TError, TVariables, TContext>,
+    { status: 'error'; error: TError; variables: TVariables }
+  >
   /** Consecutive failures in the current run. */
   failureCount: Signal<number>
   /** Error of the most recent failure, or `null`. */

@@ -61,7 +61,7 @@ Every entry behaves exactly like a standalone `injectQuery`: its own cache entry
         @if (todo.data(); as data) {
           {{ data.title }}
         } @else if (todo.isError()) {
-          Failed: {{ todo.error()?.message }}
+          Failed: {{ todo.error().message }}
         }
       }
     </li>

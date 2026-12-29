@@ -1,0 +1,5 @@
+/* Type tests of templates, compiled by ngc, since tsc doesn't look inside them. The other type tests stay with tsc: ngc doesn't report the declaration file errors that type-tests/declaration-emit.ts is there for. */
+{
+  "extends": "./tsconfig.type-tests.json",
+  "include": ["type-tests/templates.ts"]
+}

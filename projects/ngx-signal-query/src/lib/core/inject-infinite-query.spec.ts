@@ -131,6 +131,22 @@ describe('injectInfiniteQuery', () => {
       expect(result.data()?.pageParams).toEqual([0])
     })
 
+    it("is pending until it has pages, also while it's disabled", () => {
+      const api = server()
+      const { fixture, result, value } = mount(
+        (enabled) => listOptions(api, { enabled: enabled() }),
+        false,
+      )
+
+      expect(result.isPending()).toBeTrue()
+      expect(result.isLoading()).toBeFalse()
+
+      value.set(true)
+      fixture.detectChanges()
+
+      expect(result.isPending()).toBeFalse()
+    })
+
     it('asks an enabled function with the state of the pages, and goes by its answer', () => {
       const api = server()
 

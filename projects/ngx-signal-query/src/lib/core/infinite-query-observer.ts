@@ -3,11 +3,12 @@ import { type Injector, computed } from '@angular/core'
 import { infiniteQueryBehavior, pageParamFor } from './infinite-query-behavior'
 import { fetchArgsOf } from './query'
 import { createQueryObserver, whenFetched } from './query-observer'
+import { statusCheck } from './status-check'
 import type {
   FetchDirection,
   InfiniteData,
   InfiniteQueryOptions,
-  InfiniteQueryResult,
+  InfiniteQuerySignals,
   QueryKey,
 } from './types'
 
@@ -19,7 +20,7 @@ import type {
  * @internal
  */
 export interface InfiniteQueryObserver<TData, TError> {
-  result: InfiniteQueryResult<TData, TError>
+  result: InfiniteQuerySignals<TData, TError>
   destroy: () => void
 }
 
@@ -68,7 +69,7 @@ export function createInfiniteQueryObserver<
     direction: FetchDirection,
     throwOnError?: boolean,
   ): ReturnType<
-    InfiniteQueryResult<
+    InfiniteQuerySignals<
       InfiniteData<TPage, TPageParam> | TSelected,
       TError
     >['fetchNextPage']
@@ -122,6 +123,7 @@ export function createInfiniteQueryObserver<
   return {
     result: {
       ...result,
+      isPending: statusCheck(result.isPending),
       // A fetch of a page, and its failure, have signals of their own: these
       // two are about a refetch of the list.
       isRefetching: computed(

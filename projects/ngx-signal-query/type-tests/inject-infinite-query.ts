@@ -7,10 +7,12 @@ import {
   injectInfiniteQuery,
   keepPreviousData,
   type DefinedInfiniteQueryResult,
+  type DefinedQueryResult,
   type FetchStatus,
   type InfiniteData,
   type InfiniteQueryResult,
   type QueryKey,
+  type QueryResult,
   type QueryStatus,
   type RefetchOptions,
 } from 'ngx-signal-query'
@@ -422,3 +424,73 @@ injectInfiniteQuery(() => ({
     return state.status !== 'error'
   },
 }))
+
+// isPending(), isSuccess() and isError()
+
+// Inside a check, the value that its status is about has no undefined or null
+// in its type, as for a query.
+if (todos.isSuccess()) {
+  expectTypeOf(todos.data()).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+}
+
+if (todos.isError()) {
+  expectTypeOf(todos.error()).toEqualTypeOf<Error>()
+}
+
+// A list's checks also rule their status out where they're false. So the last
+// else of a chain has the pages...
+if (todos.isPending()) {
+  expectTypeOf(todos.data()).toEqualTypeOf<
+    InfiniteData<TodoPage, number> | undefined
+  >()
+} else if (todos.isError()) {
+  expectTypeOf(todos.error()).toEqualTypeOf<Error>()
+} else {
+  expectTypeOf(todos.data()).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+  expectTypeOf(todos.hasNextPage()).toEqualTypeOf<boolean>()
+}
+
+// ...and so does the code after an early return, also for a list that a
+// function takes, and for what select gives.
+const countPages = (
+  list: InfiniteQueryResult<InfiniteData<TodoPage, number>>,
+): number => {
+  if (list.isPending() || list.isError()) return 0
+
+  return list.data().pages.length
+}
+const countTitles = (): number => {
+  if (titles.isPending() || titles.isError()) return 0
+
+  return titles.data().length
+}
+
+countPages(todos)
+countTitles()
+
+// The same for a list that's spread into an object, next to a plain field.
+const titled = { ...todos, title: 'Todos' }
+
+if (!titled.isPending() && !titled.isError()) {
+  expectTypeOf(titled.data()).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+}
+
+// The other values keep their types inside a check, as for a query.
+if (todos.isSuccess()) {
+  expectTypeOf(todos.error()).toEqualTypeOf<Error | null>()
+}
+
+// A seeded list can be read inside isPending() too, though it's never pending.
+if (seeded.isPending()) {
+  expectTypeOf(seeded.data()).toEqualTypeOf<InfiniteData<TodoPage, number>>()
+}
+
+if (seeded.isError()) {
+  expectTypeOf(seeded.error()).toEqualTypeOf<Error>()
+}
+
+// A list fits where a query of its pages does, seeded or not.
+expectTypeOf(todos).toExtend<QueryResult<InfiniteData<TodoPage, number>>>()
+expectTypeOf(seeded).toExtend<
+  DefinedQueryResult<InfiniteData<TodoPage, number>>
+>()

@@ -46,6 +46,9 @@
       "path": "./projects/ngx-signal-query/tsconfig.type-tests.register-unknown.json"
     },
     {
+      "path": "./projects/ngx-signal-query/tsconfig.type-tests.templates.json"
+    },
+    {
       "path": "./projects/docs/tsconfig.app.json"
     },
     {
