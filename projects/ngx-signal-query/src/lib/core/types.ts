@@ -934,16 +934,21 @@ export type RefetchOptions = {
  * @typeParam TResult - The result that the check narrows.
  * @typeParam TValues - What the result's signals hold in that status, by name.
  */
-// Its own signature comes before Signal's: TypeScript goes by the first one
+// Its own signatures come before Signal's: TypeScript goes by the first one
 // that takes the call, and Signal's narrows nothing.
 //
-// It narrows a result, a part of one, and an object that a result is spread
-// into: what has signals and functions alone, or at least under all of the
-// result's names. A class that keeps a check in a field has neither, as
+// The first one narrows a result, a part of one, and an object that a result is
+// spread into: what has signals and functions alone, or at least under all of
+// the result's names. A class that keeps a check in a field has neither, as
 // TypeScript never takes a class for a `Record<string, …>`. So the check is a
 // plain signal there, and the other fields of the class keep their types, such
 // as an `error: string | null`. The void is for a check that's called on its
 // own.
+//
+// The second one is for a list of objects that hold the checks of different
+// results beside other fields, such as the steps of a form. For a call on one
+// of them, TypeScript merges the signatures of all those checks. Signal's own
+// would be lost there: it names no `this`, so it goes into the narrowing ones.
 export type StatusCheck<TResult, TValues> = {
   /**
    * Whether the result has this status. Where it does, the values that come
@@ -952,6 +957,11 @@ export type StatusCheck<TResult, TValues> = {
   (
     this: Record<string, Callable> | Record<keyof TResult, Callable> | void,
   ): this is InStatus<TResult, TValues>
+  /**
+   * Whether the result has this status. Called on anything but a result, such
+   * as a component that keeps the check in a field, it narrows nothing.
+   */
+  (this: unknown): boolean
 } & Signal<boolean>
 
 // What each field of a result is: a signal or a function.

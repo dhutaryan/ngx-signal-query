@@ -82,6 +82,34 @@ export class TodosComponent {
   }))
 }
 
+// Objects that hold the checks of different results beside fields of their own
+// go in one loop.
+@Component({
+  selector: 'app-steps',
+  template: `
+    @for (step of steps; track step.label) {
+      @if (step.done()) {
+        <p>{{ step.label.toUpperCase() }}</p>
+      }
+    }
+  `,
+})
+export class StepsComponent {
+  readonly todos = injectQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => http.get<Todo[]>('/api/todos'),
+  }))
+
+  readonly addTodo = injectMutation(() => ({
+    mutationFn: (title: string) => http.post<Todo>('/api/todos', { title }),
+  }))
+
+  readonly steps = [
+    { label: 'Load', done: this.todos.isSuccess },
+    { label: 'Add', done: this.addTodo.isSuccess },
+  ]
+}
+
 // A result that a component takes as an input narrows once it's in a variable:
 // each query() is a call of its own.
 @Component({
