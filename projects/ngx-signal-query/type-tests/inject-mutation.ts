@@ -264,6 +264,17 @@ expectTypeOf(
   [list.isError, rename.isError].some((failed) => failed()),
 ).toEqualTypeOf<boolean>()
 
+// And over objects that hold a check beside fields of their own, which keep
+// their types inside it.
+const steps = [
+  { label: 'Load', done: list.isSuccess },
+  { label: 'Rename', done: rename.isSuccess },
+]
+
+expectTypeOf(
+  steps.map((step) => (step.done() ? step.label : null)),
+).toEqualTypeOf<Array<string | null>>()
+
 // Where a check has nothing to take away, the else still reads the result: for
 // a mutation with neither variables nor data, and for an error typed unknown.
 const clear = injectMutation(() => ({
