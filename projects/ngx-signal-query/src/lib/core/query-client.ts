@@ -1086,8 +1086,8 @@ export class QueryClient {
       // the call, so a caller that handles the promise hears of it there.
       // Unlike a failed fetch, nothing else shows it: left alone, it's an
       // unhandled rejection. An error from starting the fetch below still
-      // throws, such as Angular's NG0200 while the app's ErrorHandler is being
-      // created, like it does for an effect created there.
+      // throws, such as Angular's NG0200 in a test whose ErrorHandler starts
+      // the fetch as it's created (see lazyPendingTasks).
       try {
         query = this.#cache.getOrCreate<TData, TError, TQueryFnData>(
           defaulted.queryKey,

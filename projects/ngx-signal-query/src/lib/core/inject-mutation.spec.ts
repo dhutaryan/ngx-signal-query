@@ -18,6 +18,7 @@ import {
   effect,
   inject,
   input,
+  provideZonelessChangeDetection,
   signal,
 } from '@angular/core'
 import {
@@ -41,7 +42,6 @@ import {
 import { mountHost } from '../../spec-helpers/host'
 import { settled } from '../../spec-helpers/promises'
 import { appIsStable } from '../../spec-helpers/stability'
-import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { withDefaultOptions } from '../features/with-default-options'
 import { withMutationCache } from '../features/with-mutation-cache'
 import { CancelledError } from './cancelled-error'
@@ -684,40 +684,6 @@ describe('injectMutation', () => {
       expect(page.toasts).toEqual(['saved todo 1'])
     })
 
-    // Angular 19 runs a service's effects in the order they were marked, not
-    // made.
-    it("shows a service's own effect the new key as idle", () => {
-      @Injectable({ providedIn: 'root' })
-      class TodoStore {
-        readonly id = signal(1)
-        readonly seen: string[] = []
-        readonly save = injectMutation<string, Error, string>(() => ({
-          mutationKey: ['todos', 'update', this.id()],
-          mutationFn: (title) => of(title),
-        }))
-
-        constructor() {
-          // Such as a toast for a saved todo.
-          effect(() => this.seen.push(`${this.id()}: ${this.save.status()}`))
-        }
-      }
-
-      const store = TestBed.inject(TodoStore)
-      const app = TestBed.inject(ApplicationRef)
-
-      app.tick()
-      store.save.mutate('Buy milk')
-      app.tick()
-
-      expect(store.seen).toContain('1: success')
-
-      store.seen.length = 0
-      store.id.set(2)
-      app.tick()
-
-      expect(store.seen).toEqual(['2: idle'])
-    })
-
     it('lets a write in flight go on, while the page shows the new todo as idle', fakeAsync(() => {
       const fixture = open(1)
       const page = fixture.componentInstance
@@ -845,15 +811,14 @@ describe('injectMutation', () => {
       }
 
       const editor = TestBed.inject(Editor)
-      const app = TestBed.inject(ApplicationRef)
 
       editor.save.mutate('Buy milk')
-      app.tick()
+      TestBed.tick()
 
       expect(editor.save.status()).toBe('success')
 
       editor.id.set(2)
-      app.tick()
+      TestBed.tick()
 
       expect(editor.save.status()).toBe('idle')
     }))
@@ -2503,6 +2468,30 @@ describe('injectMutation', () => {
       expect(client.getMutationCache().getAll().length).toBe(0)
     })
 
+    // Angular doesn't call the host's DestroyRef callbacks then, where the
+    // mutation lets go of its run.
+    it("drops a mutation that the host's ngOnDestroy starts before it throws", () => {
+      @Component({ template: '' })
+      class DraftEditor implements OnDestroy {
+        readonly saveDraft = injectMutation(() => ({
+          mutationFn: (draft: string) => of(draft),
+        }))
+
+        ngOnDestroy(): void {
+          this.saveDraft.mutate('milk')
+
+          throw new Error('broken ngOnDestroy')
+        }
+      }
+
+      const fixture = TestBed.createComponent(DraftEditor)
+
+      fixture.detectChanges()
+
+      expect(() => fixture.destroy()).toThrowError('broken ngOnDestroy')
+      expect(client.getMutationCache().getAll().length).toBe(0)
+    })
+
     it('runs a mutation with a key started after the injector of the service that keeps it is destroyed', () => {
       const sent: string[] = []
 
@@ -2949,14 +2938,12 @@ describe('injectMutation', () => {
       expect(appIsStable()).toBe(true)
     }))
 
-    // Angular ticks from outside the zone when an app calls
-    // ApplicationRef.tick() there, as these specs do. A run an effect starts
+    // Angular ticks from outside the zone when a test calls TestBed.tick(),
+    // or an app calls ApplicationRef.tick() there. A run an effect starts
     // during such a tick is asked for from outside the zone, so its outcome
     // stays there: entering the zone for an answer that comes at once would
     // make Angular start another tick in the middle of that one (NG0101).
-    // Angular 19 throws that error from a timer a moment later instead of
-    // handing it to the ErrorHandler, so these specs end with flush().
-    it('lets Angular tick from outside the zone while a run an effect starts answers at once', fakeAsync(() => {
+    it('lets Angular tick from outside the zone while a run an effect starts answers at once', () => {
       const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
       const save = signal(false)
       const m = setup(() => ({ mutationFn: () => of('saved') }))
@@ -2967,19 +2954,17 @@ describe('injectMutation', () => {
         }),
       )
       save.set(true)
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(m.isSuccess()).toBe(true)
       expect(handleError).not.toHaveBeenCalled()
-
-      flush()
-    }))
+    })
 
     // The same for a run asked for from inside the zone, answered in the
     // middle of such a tick, as a test double answering in a lifecycle hook
     // does. A run nobody waits for leaves nothing else in the zone to wait
     // for once it lands.
-    it('lets Angular tick from outside the zone while a run lands that nobody waits for', fakeAsync(() => {
+    it('lets Angular tick from outside the zone while a run lands that nobody waits for', () => {
       const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
       const ack = new Subject<string>()
       let answer: (() => void) | undefined
@@ -2999,7 +2984,6 @@ describe('injectMutation', () => {
       }
 
       const fixture = TestBed.createComponent(SaveTodo)
-      const app = TestBed.inject(ApplicationRef)
 
       fixture.detectChanges()
       // A click handler that starts the write and doesn't wait for it.
@@ -3007,15 +2991,11 @@ describe('injectMutation', () => {
         fixture.componentInstance.save.mutateAsync()
       })
       answer = () => ack.next('saved')
-      // Attached as an app's components are, so the app's tick checks it.
-      app.attachView(fixture.componentRef.hostView)
-      app.tick()
+      TestBed.tick()
 
       expect(fixture.componentInstance.save.isSuccess()).toBe(true)
       expect(handleError).not.toHaveBeenCalled()
-
-      flush()
-    }))
+    })
   })
 
   describe('concurrent calls', () => {
@@ -4359,6 +4339,43 @@ describe('injectMutation', () => {
       expect(sent).toEqual(['a', 'b'])
       expect(ownOnSuccess).toHaveBeenCalledTimes(2)
       expect(onSuccess).toHaveBeenCalledOnceWith('a', 'a', undefined)
+    })
+
+    // Angular counts the host as destroyed before it calls ngOnDestroy. A
+    // server's answer comes once the host is gone, so these callbacks are never
+    // called for it. A write that answers at once, such as a test's, has to show
+    // the same.
+    it("doesn't call them for a mutate() in the host's ngOnDestroy, even when the write answers at once", () => {
+      const sent: string[] = []
+      const ownOnSuccess = jasmine.createSpy('own onSuccess')
+      const onSuccess = jasmine.createSpy('onSuccess')
+
+      @Component({ template: '' })
+      class DraftEditor implements OnDestroy {
+        readonly saveDraft = injectMutation(() => ({
+          mutationFn: (draft: string) => {
+            sent.push(draft)
+
+            return of(draft)
+          },
+          onSuccess: ownOnSuccess,
+        }))
+
+        // Saves the draft on leave.
+        ngOnDestroy(): void {
+          this.saveDraft.mutate('milk', { onSuccess })
+        }
+      }
+
+      const fixture = TestBed.createComponent(DraftEditor)
+
+      fixture.detectChanges()
+      fixture.destroy()
+
+      expect(sent).toEqual(['milk'])
+      expect(ownOnSuccess).toHaveBeenCalledOnceWith('milk', 'milk', undefined)
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(client.getMutationCache().getAll().length).toBe(0)
     })
 
     // A dialog closed with Escape while the definition's onSuccess waits for

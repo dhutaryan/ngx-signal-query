@@ -131,7 +131,6 @@ export function injectQueries<
 
   let entries: Array<Entry<TQueryFnData, TError, TData>> = []
   let results: Array<QueryResult<TQueryFnData | TData, TError>> = []
-  let destroyed = false
 
   // The queries that optionsFn gives, from one run of it each time what it
   // reads changes. The effect below syncs the entries from them, a read
@@ -254,8 +253,9 @@ export function injectQueries<
     { injector },
   )
 
-  injector.get(DestroyRef).onDestroy(() => {
-    destroyed = true
+  const destroyRef = injector.get(DestroyRef)
+
+  destroyRef.onDestroy(() => {
     entries.forEach((entry) => entry.observer.destroy())
   })
 
@@ -263,9 +263,11 @@ export function injectQueries<
   // first run, whichever comes first. Syncing calls optionsFn, which may read
   // inputs or fields that don't exist yet while the owner is being
   // constructed. A read before the effect's first run syncs on the spot, so
-  // it already sees the queries; once destroyed, it creates nothing.
+  // it already sees the queries; once the owner is destroyed, its ngOnDestroy
+  // included, it creates nothing.
   return computed(
     () =>
-      synced() ?? (destroyed ? [] : untracked(() => sync(currentQueries()))),
+      synced() ??
+      (destroyRef.destroyed ? [] : untracked(() => sync(currentQueries()))),
   )
 }

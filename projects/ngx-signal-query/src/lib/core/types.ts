@@ -934,24 +934,25 @@ export type RefetchOptions = {
  * @typeParam TResult - The result that the check narrows.
  * @typeParam TValues - What the result's signals hold in that status, by name.
  */
-// An interface, since TypeScript 5.5, the oldest that Angular 19 takes, allows
-// `this is …` nowhere else.
-export interface StatusCheck<TResult, TValues> extends Signal<boolean> {
+// Its own signature comes before Signal's: TypeScript goes by the first one
+// that takes the call, and Signal's narrows nothing.
+//
+// It narrows a result, a part of one, and an object that a result is spread
+// into: what has signals and functions alone, or at least under all of the
+// result's names. A class that keeps a check in a field has neither, as
+// TypeScript never takes a class for a `Record<string, …>`. So the check is a
+// plain signal there, and the other fields of the class keep their types, such
+// as an `error: string | null`. The void is for a check that's called on its
+// own.
+export type StatusCheck<TResult, TValues> = {
   /**
    * Whether the result has this status. Where it does, the values that come
    * with the status have narrower types (see {@link StatusCheck}).
    */
-  // It narrows a result, a part of one, and an object that a result is spread
-  // into: what has signals and functions alone, or at least under all of the
-  // result's names. A class that keeps a check in a field has neither, as
-  // TypeScript never takes a class for a `Record<string, …>`. So the check is a
-  // plain signal there, and the other fields of the class keep their types,
-  // such as an `error: string | null`. The void is for a check that's called on
-  // its own.
   (
     this: Record<string, Callable> | Record<keyof TResult, Callable> | void,
   ): this is InStatus<TResult, TValues>
-}
+} & Signal<boolean>
 
 // What each field of a result is: a signal or a function.
 type Callable = (...args: never) => unknown

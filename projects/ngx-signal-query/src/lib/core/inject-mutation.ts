@@ -118,14 +118,17 @@ export function injectMutation<
     // the write has most likely reached the server already, so cancelling it
     // would only skip onSuccess and leave the cache out of sync. It drops
     // itself from the cache once it settles with no observer. A run started
-    // after the destroy isn't observed to begin with (see start()).
+    // after the destroy isn't observed to begin with (see start()), and neither
+    // is one that the host starts in its ngOnDestroy: its DestroyRef counts as
+    // destroyed by then.
     //
-    // TODO: read DestroyRef.destroyed instead of this flag once the minimum
-    // supported Angular is 20.1, where it became public.
-    let destroyed = false
+    // The DestroyRef is let go of too: a component's holds the whole view, DOM
+    // included, and a run in flight would hold it until the write lands.
+    let host: DestroyRef | undefined = inject(DestroyRef)
+    const hostIsGone = (): boolean => !host || host.destroyed
 
-    inject(DestroyRef).onDestroy(() => {
-      destroyed = true
+    host.onDestroy(() => {
+      host = undefined
       untracked(current)?.removeObserver()
     })
 
@@ -221,7 +224,7 @@ export function injectMutation<
         // after that isn't observed: it still runs and the signals still show
         // it, but it drops out of the cache once it settles, as a run in
         // flight at the destroy does.
-        if (!destroyed) run.addObserver()
+        if (!hostIsGone()) run.addObserver()
 
         current.set(run)
 
@@ -235,7 +238,7 @@ export function injectMutation<
         return run.execute(variables as TVariables, () => {
           // A call without callbacks has nothing to check, so the options
           // aren't read again for it.
-          if (!callbacks || destroyed) return undefined
+          if (!callbacks || hostIsGone()) return undefined
 
           // Untracked: the write may land inside another effect, which
           // mustn't come to depend on the options.

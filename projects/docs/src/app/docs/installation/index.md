@@ -12,7 +12,7 @@ pnpm add ngx-signal-query
 yarn add ngx-signal-query
 ```
 
-Requires **Angular 19+** and **RxJS 7.4+** — `@angular/core`, `@angular/common` and `rxjs` are peer dependencies, and an Angular project already has all three. There are no other runtime dependencies beyond `tslib`.
+Requires **Angular 20.1+** and **RxJS 7.4+** — `@angular/core`, `@angular/common` and `rxjs` are peer dependencies, and an Angular project already has all three. There are no other runtime dependencies beyond `tslib`. On Angular 19 or 20.0, install 1.16 instead: `npm install ngx-signal-query@1.16`.
 
 ## 1. Provide the query client
 

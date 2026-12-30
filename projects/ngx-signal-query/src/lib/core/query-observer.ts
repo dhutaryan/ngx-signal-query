@@ -471,11 +471,8 @@ export function createQueryObserver<
   > => (liveEnables(q) ? refetchOptionsFor(q) : null)
 
   // The query the subscriber below is registered with, set by the subscriber
-  // effect. Not query(): on a key change, that is the next query before
-  // the effect moves the subscriber there, and on Angular 19 effects outside
-  // components may run in between, such as one that invalidates the query
-  // being left: answered with the next query's options, it would get the next
-  // key's data.
+  // effect: the subscriber answers for that one. query() is the next one as
+  // soon as the key effect has run, before the subscriber moves there.
   let shown: Query<TData, TError, TQueryFnData> | undefined
 
   // Set once destroy() has run: the observer shows no query any more, so its
@@ -543,15 +540,7 @@ export function createQueryObserver<
     q.updateGcTime(untracked(defaultedOptions).gcTime)
     shown = q
     q.addObserver(subscriber)
-    // Untracked, as Angular 20 runs cleanups anyway: Angular 19 runs them at
-    // the start of the effect's next run, where what they read becomes a
-    // dependency of the effect. Leaving q may cancel its request, which reads
-    // and writes q's state: that write, or any later one to q, would run the
-    // effect again, and that run's cleanup would leave the query the observer
-    // has just moved to.
-    //
-    // TODO: drop the untracked once the minimum supported Angular is 20.
-    cleanup(() => untracked(() => q.removeObserver(subscriber)))
+    cleanup(() => q.removeObserver(subscriber))
   })
 
   // Whether this component's options let it fetch the observed query right

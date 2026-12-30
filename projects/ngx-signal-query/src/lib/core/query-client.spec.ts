@@ -8,6 +8,7 @@ import {
   createEnvironmentInjector,
   effect,
   inject,
+  provideZonelessChangeDetection,
   signal,
 } from '@angular/core'
 import {
@@ -36,7 +37,6 @@ import {
 } from '../../spec-helpers/page-events'
 import { settled } from '../../spec-helpers/promises'
 import { appIsStable } from '../../spec-helpers/stability'
-import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { withDefaultOptions } from '../features/with-default-options'
 import { CancelledError } from './cancelled-error'
 import { injectInfiniteQuery } from './inject-infinite-query'
