@@ -1,5 +1,4 @@
 import {
-  ApplicationRef,
   Component,
   EnvironmentInjector,
   Injectable,
@@ -681,7 +680,7 @@ describe('injectMutationState', () => {
 
       // The page moves on to todo 2.
       id.set(2)
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(keys()).toEqual([])
     })

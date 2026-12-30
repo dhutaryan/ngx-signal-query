@@ -135,11 +135,6 @@ function hydrate(
   }
 }
 
-// Set by Angular in development; a production build replaces it with false.
-// TODO: drop this declaration once the minimum supported Angular is 19.2.2,
-// whose typings declare it.
-declare const ngDevMode: unknown
-
 // Tells the developer why a query loads again in the browser. Development
 // builds only: a production build drops it with the rest of Angular's
 // development checks.

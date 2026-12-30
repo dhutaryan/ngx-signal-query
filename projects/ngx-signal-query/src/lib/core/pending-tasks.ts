@@ -3,23 +3,18 @@ import { type Injector, PendingTasks } from '@angular/core'
 import { isDestroyed } from './injector'
 
 /**
- * The app's pending tasks, reached through `injector` each time a task is
- * added rather than injected up front. On Angular 19, PendingTasks needs
- * change detection, which creates the app's ErrorHandler, so a cache that
- * injected it along with the client would keep an app whose ErrorHandler
- * uses the client from starting.
+ * The app's pending tasks, looked up through `injector` each time a task is
+ * added rather than injected up front. In a test that sets
+ * `rethrowApplicationErrors: false`, Angular creates the app's ErrorHandler
+ * while it sets up change detection, which PendingTasks needs too. So if the
+ * caches injected PendingTasks up front, an app whose ErrorHandler injects the
+ * client couldn't start in such a test (NG0200).
  *
  * A fetch or a mutation run that starts once `injector`, or one above it, is
  * destroyed goes on without a task (see isDestroyed). Angular tears the app
  * down that way after each server render: it marks the app's injector
  * destroyed before it destroys the components, whose DestroyRef callbacks may
  * still start one.
- *
- * Any other failure is thrown. On Angular 19, a fetch or a mutation started
- * while Angular creates the ErrorHandler, by a service the ErrorHandler
- * injects say, fails with NG0200, as an effect created there does. That
- * failure also leaves PendingTasks broken for the rest of the app, so
- * swallowing it would leave every fetch after it without a task.
  *
  * @internal
  */
@@ -28,13 +23,9 @@ export function lazyPendingTasks(
 ): Pick<PendingTasks, 'add'> {
   return {
     add: () => {
-      try {
-        return injector.get(PendingTasks).add()
-      } catch (error) {
-        if (!isDestroyed(injector)) throw error
+      if (isDestroyed(injector)) return () => undefined
 
-        return () => undefined
-      }
+      return injector.get(PendingTasks).add()
     },
   }
 }

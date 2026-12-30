@@ -29,8 +29,8 @@
     "url": "https://github.com/dhutaryan/ngx-signal-query/issues"
   },
   "peerDependencies": {
-    "@angular/common": ">=19.0.0",
-    "@angular/core": ">=19.0.0",
+    "@angular/common": ">=20.1.0",
+    "@angular/core": ">=20.1.0",
     "rxjs": "^7.4.0"
   },
   "dependencies": {

@@ -17,6 +17,7 @@ import {
   type Signal,
   createEnvironmentInjector,
   inject,
+  provideZonelessChangeDetection,
 } from '@angular/core'
 import {
   TestBed,
@@ -43,7 +44,6 @@ import {
   onTheServer,
   pageState,
 } from '../../spec-helpers/transfer'
-import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { injectInfiniteQuery } from '../core/inject-infinite-query'
 import { injectQueries } from '../core/inject-queries'
 import { injectQuery } from '../core/inject-query'

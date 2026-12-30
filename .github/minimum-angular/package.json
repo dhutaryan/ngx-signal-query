@@ -1,0 +1,29 @@
+{
+  "name": "ngx-signal-query",
+  "description": "The oldest Angular the library supports, with the TypeScript it takes. CI's Minimum Angular job installs these in place of the repo's own dependencies; see .github/workflows/ci.yml.",
+  "private": true,
+  "dependencies": {
+    "@angular/common": "20.1.0",
+    "@angular/compiler": "20.1.0",
+    "@angular/core": "20.1.0",
+    "@angular/platform-browser": "20.1.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular/build": "20.1.6",
+    "@angular/cli": "20.1.6",
+    "@angular/compiler-cli": "20.1.0",
+    "@types/jasmine": "~5.1.0",
+    "expect-type": "^1.4.0",
+    "jasmine-core": "~5.9.0",
+    "karma": "~6.4.0",
+    "karma-chrome-launcher": "~3.2.0",
+    "karma-coverage": "~2.2.0",
+    "karma-jasmine": "~5.1.0",
+    "karma-jasmine-html-reporter": "~2.1.0",
+    "ng-packagr": "20.1.0",
+    "typescript": "~5.8.3"
+  }
+}

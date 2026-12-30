@@ -1,5 +1,4 @@
 import {
-  ApplicationRef,
   Component,
   type DoCheck,
   type EnvironmentProviders,
@@ -13,6 +12,7 @@ import {
   type WritableSignal,
   effect,
   input,
+  provideZonelessChangeDetection,
   signal,
   viewChild,
   viewChildren,
@@ -45,7 +45,6 @@ import {
 } from '../../spec-helpers/page-events'
 import { settled } from '../../spec-helpers/promises'
 import { appIsStable } from '../../spec-helpers/stability'
-import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { withDefaultOptions } from '../features/with-default-options'
 import { CancelledError } from './cancelled-error'
 import { injectQuery } from './inject-query'
@@ -1984,40 +1983,6 @@ describe('injectQuery', () => {
 
       fixture.detectChanges()
 
-      expect(client.getQueryData(['item', 1])).toBe('v1')
-    })
-
-    it('leaves the previous key alone when an effect outside components invalidates it during the key switch', () => {
-      const appRef = TestBed.inject(ApplicationRef)
-      const id = signal(1)
-
-      // Outside a component, as in a service: its effects run as root
-      // effects.
-      TestBed.runInInjectionContext(() =>
-        injectQuery(() => ({
-          queryKey: ['item', id()],
-          queryFn: () => of(`v${id()}`),
-          staleTime: Infinity,
-        })),
-      )
-      appRef.tick()
-
-      // Another root effect, made later, as by another service. Angular 19
-      // runs root effects in the order they're marked dirty, so on a change
-      // of id this one runs after the observer has switched to item 2 but
-      // before it has left item 1.
-      TestBed.runInInjectionContext(() =>
-        effect(() => {
-          id()
-          client.invalidateQueries({ queryKey: ['item'] })
-        }),
-      )
-      appRef.tick()
-
-      id.set(2)
-      appRef.tick()
-
-      expect(client.getQueryData(['item', 2])).toBe('v2')
       expect(client.getQueryData(['item', 1])).toBe('v1')
     })
 
@@ -5764,7 +5729,7 @@ describe('injectQuery', () => {
       expect(result.data()).toBeUndefined()
 
       void client.query({ queryKey: ['todo'], queryFn: () => of('prefetched') })
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(result.data()).toBe('prefetched')
       expect(result.isFetchedAfterMount()).toBe(true)
@@ -9517,64 +9482,6 @@ describe('injectQuery', () => {
       expect(client.getQueryData(['todo', 1])).toBe('todo 1')
     }))
 
-    it("doesn't refetch with the queryFn of a service whose key moved on, when the load lands during its key switch", fakeAsync(() => {
-      const appRef = TestBed.inject(ApplicationRef)
-      const sent: string[] = []
-      const responses: Array<Subject<string>> = []
-      const api = (id: number, by: string): Subject<string> => {
-        const response = new Subject<string>()
-
-        sent.push(`todo ${id} by ${by}`)
-        responses.push(response)
-
-        return response
-      }
-      const id = signal(1)
-      // Outside a component, as in a service: its effects run as root
-      // effects.
-      const service = TestBed.runInInjectionContext(() =>
-        injectQuery(() => ({
-          queryKey: ['todo', id()],
-          queryFn: () => api(id(), 'service'),
-        })),
-      )
-
-      // Another one stays on todo 1, so its load isn't cancelled when the
-      // service leaves it.
-      TestBed.runInInjectionContext(() =>
-        injectQuery(() => ({
-          queryKey: ['todo', 1],
-          queryFn: () => api(1, 'other'),
-        })),
-      )
-      appRef.tick()
-      service.refetch()
-      // Another root effect, made later. Angular 19 runs root effects in the
-      // order they're marked dirty, so on a change of id this one runs after
-      // the service has switched to todo 2 but before it has left todo 1:
-      // the first load of todo 1 lands right then.
-      TestBed.runInInjectionContext(() =>
-        effect(() => {
-          if (id() === 2) {
-            responses[0].next('todo 1')
-            responses[0].complete()
-          }
-        }),
-      )
-      appRef.tick()
-      id.set(2)
-      appRef.tick()
-      flushMicrotasks()
-
-      // The service's queryFn would fetch todo 2 now: todo 1 is refetched as
-      // the one still on it fetches.
-      expect(sent).toEqual([
-        'todo 1 by service',
-        'todo 2 by service',
-        'todo 1 by other',
-      ])
-    }))
-
     it('runs the refetch an invalidation queued as the first enabled component would, not as a disabled one shown first', fakeAsync(() => {
       const watcherFn = jasmine.createSpy('watcherFn').and.returnValue(EMPTY)
 
@@ -12094,32 +12001,28 @@ describe('injectQuery', () => {
         expect(appIsStable()).toBe(true)
       }))
 
-      // Angular ticks from outside the zone when an app calls
-      // ApplicationRef.tick() there, as these specs do. Entering the zone for
-      // an answer that comes at once would make Angular start another tick in
-      // the middle of that one (NG0101). Angular 19 throws that error from a
-      // timer a moment later instead of handing it to the ErrorHandler, so
-      // these specs end with flush().
-      it('lets Angular tick from outside the zone while a query answers at once', fakeAsync(() => {
+      // Angular ticks from outside the zone when a test calls TestBed.tick(),
+      // or an app calls ApplicationRef.tick() there. Entering the zone for an
+      // answer that comes at once would make Angular start another tick in
+      // the middle of that one (NG0101).
+      it('lets Angular tick from outside the zone while a query answers at once', () => {
         const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
         const result = injectQuery(
           () => ({ queryKey: ['todos'], queryFn: () => of('v1') }),
           { injector: TestBed.inject(Injector) },
         )
 
-        TestBed.inject(ApplicationRef).tick()
+        TestBed.tick()
 
         expect(result.data()).toBe('v1')
         expect(handleError).not.toHaveBeenCalled()
-
-        flush()
-      }))
+      })
 
       // The same for a request asked for from inside the zone, answered in
       // the middle of such a tick, as a test double answering in a lifecycle
       // hook does. A failure with a retry to come leaves nothing else in the
       // zone to wait for.
-      it('lets Angular tick from outside the zone while a failure comes in, a retry to follow', fakeAsync(() => {
+      it('lets Angular tick from outside the zone while a failure comes in, a retry to follow', () => {
         const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
         const response = new Subject<string>()
         let answer: (() => void) | undefined
@@ -12144,20 +12047,15 @@ describe('injectQuery', () => {
         }
 
         const fixture = TestBed.createComponent(TodoList)
-        const app = TestBed.inject(ApplicationRef)
 
         // Change detection runs in the zone here, and asks for the query.
         fixture.detectChanges()
         answer = () => response.error(new Error('down'))
-        // Attached as an app's components are, so the app's tick checks it.
-        app.attachView(fixture.componentRef.hostView)
-        app.tick()
+        TestBed.tick()
 
         expect(fixture.componentInstance.todos.failureCount()).toBe(1)
         expect(handleError).not.toHaveBeenCalled()
-
-        flush()
-      }))
+      })
     })
   })
 
@@ -12382,7 +12280,7 @@ describe('injectQuery', () => {
       )
 
       // Effects are tied to the environment injector; flush them explicitly.
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(queryFn).toHaveBeenCalledTimes(1)
       expect(result.isSuccess()).toBe(true)

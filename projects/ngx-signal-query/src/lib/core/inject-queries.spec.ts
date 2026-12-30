@@ -1,12 +1,15 @@
 import {
-  ApplicationRef,
   Component,
   computed,
+  EnvironmentInjector,
+  Injectable,
   Injector,
+  type OnDestroy,
   type OnInit,
   PLATFORM_ID,
   type Signal,
   type WritableSignal,
+  createEnvironmentInjector,
   input,
   signal,
 } from '@angular/core'
@@ -1636,6 +1639,34 @@ describe('injectQueries', () => {
       expect(client.getQueryCache().get(['gone'])).toBeUndefined()
     })
 
+    it('creates nothing when first read in the ngOnDestroy of a service', () => {
+      const optionsFn = jasmine.createSpy('optionsFn').and.returnValue({
+        queries: [{ queryKey: ['gone'], queryFn: () => of(1) }],
+      })
+      let seen: number | undefined
+
+      @Injectable()
+      class TodoStore implements OnDestroy {
+        readonly results = injectQueries<number>(optionsFn)
+
+        ngOnDestroy(): void {
+          seen = this.results().length
+        }
+      }
+
+      // Such as a route's injector, when the app leaves the route.
+      const injector = createEnvironmentInjector(
+        [TodoStore],
+        TestBed.inject(EnvironmentInjector),
+      )
+
+      injector.get(TodoStore)
+
+      expect(() => injector.destroy()).not.toThrow()
+      expect(seen).toBe(0)
+      expect(optionsFn).not.toHaveBeenCalled()
+    })
+
     it('runs the options function once per change of what it reads', () => {
       const ids = signal([1])
       let runs = 0
@@ -1838,17 +1869,38 @@ describe('injectQueries', () => {
       )
 
       // Effects are tied to the environment injector; flush them explicitly.
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(queryFn).toHaveBeenCalledTimes(1)
       expect(results()[0].data()).toBe(10)
 
       ids.set([1, 2])
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
 
       expect(results().length).toBe(2)
       expect(results()[1].data()).toBe(20)
       expect(queryFn.calls.allArgs()).toEqual([[1], [2]])
+    })
+
+    it('leaves its queries once the injector it was given is destroyed', () => {
+      const response = new Subject<number>()
+      const injector = createEnvironmentInjector(
+        [],
+        TestBed.inject(EnvironmentInjector),
+      )
+
+      injectQueries(
+        () => ({ queries: [{ queryKey: ['inj'], queryFn: () => response }] }),
+        { injector },
+      )
+      TestBed.tick()
+
+      expect(response.observed).toBeTrue()
+
+      injector.destroy()
+
+      // Nothing shows the query any more, so its request is cancelled.
+      expect(response.observed).toBeFalse()
     })
   })
 })

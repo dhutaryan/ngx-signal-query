@@ -1,5 +1,4 @@
 import {
-  ApplicationRef,
   EnvironmentInjector,
   type Signal,
   createEnvironmentInjector,
@@ -1576,7 +1575,7 @@ describe('injectInfiniteQuery', () => {
       )
 
       // Its effects are root effects there: flush them.
-      TestBed.inject(ApplicationRef).tick()
+      TestBed.tick()
       responses[0].next(api.page(0))
 
       expect(result.data()).toEqual({ pages: [api.page(0)], pageParams: [0] })

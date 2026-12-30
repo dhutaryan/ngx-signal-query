@@ -36,7 +36,7 @@ Devtools and persistence. If you need them today, TanStack Query has them.
 npm install ngx-signal-query
 ```
 
-Requires **Angular 19+** and **RxJS 7.4+** (peer dependencies `@angular/core`, `@angular/common` and `rxjs`).
+Requires **Angular 20.1+** and **RxJS 7.4+** (peer dependencies `@angular/core`, `@angular/common` and `rxjs`).
 
 ## Quick start
 

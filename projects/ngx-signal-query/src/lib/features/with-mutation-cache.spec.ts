@@ -11,6 +11,7 @@ import {
   createComponent,
   createEnvironmentInjector,
   inject,
+  provideZonelessChangeDetection,
 } from '@angular/core'
 import {
   TestBed,
@@ -23,7 +24,6 @@ import { of, Subject, throwError } from 'rxjs'
 
 import { settled } from '../../spec-helpers/promises'
 import { appIsStable } from '../../spec-helpers/stability'
-import { provideZonelessChangeDetection } from '../../spec-helpers/zoneless'
 import { injectMutation } from '../core/inject-mutation'
 import type {
   MutationOptions,
