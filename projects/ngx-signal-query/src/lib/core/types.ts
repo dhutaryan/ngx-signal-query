@@ -118,7 +118,7 @@ export type InfiniteQueryFunction<
  * The data of an infinite query: the pages fetched so far, in order, and the
  * param each one was fetched with, at the same index.
  */
-export interface InfiniteData<TPage, TPageParam = unknown> {
+export type InfiniteData<TPage, TPageParam = unknown> = {
   /** The pages, in the order they're shown. */
   pages: TPage[]
   /** The param each page was fetched with: `pageParams[i]` for `pages[i]`. */
@@ -154,7 +154,7 @@ export type GetPreviousPageParamFunction<TPageParam, TPage = unknown> = (
  * how the params of the pages around those it holds are found, and how many
  * pages it keeps.
  */
-export interface InfinitePageOptions<TPage = unknown, TPageParam = unknown> {
+export type InfinitePageOptions<TPage = unknown, TPageParam = unknown> = {
   /**
    * The param the first page is fetched with while the query holds no
    * pages. Once it holds some, a refetch starts from the first page's own
@@ -215,10 +215,9 @@ export type FetchMeta = {
 
 /**
  * A query's state, as {@link QueryClient.getQueryState} gives it and a
- * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names;
- * four older names stay, deprecated, until 2.0.
+ * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names.
  */
-export interface QueryState<TData = unknown, TError = DefaultError> {
+export type QueryState<TData = unknown, TError = DefaultError> = {
   /** Last successfully resolved data, or `undefined` before the first success. */
   data: TData | undefined
   /**
@@ -288,24 +287,6 @@ export interface QueryState<TData = unknown, TError = DefaultError> {
    * it.
    */
   isInvalidated: boolean
-  /**
-   * @deprecated Use `dataUpdatedAt`, the same timestamp; this name goes in 2.0.
-   */
-  updatedAt: number
-  /**
-   * @deprecated Use `fetchStatus`, which is `'fetching'` while this is
-   * `true`; this name goes in 2.0.
-   */
-  isFetching: boolean
-  /**
-   * @deprecated Use `fetchFailureCount`, the same count; this name goes in 2.0.
-   */
-  failureCount: number
-  /**
-   * @deprecated Use `fetchFailureReason`, the same error; this name goes in
-   * 2.0.
-   */
-  failureReason: TError | null
 }
 
 /**
@@ -387,8 +368,6 @@ export type Updater<TInput, TOutput> = TOutput | ((input: TInput) => TOutput)
  *   TypeScript still needs, as it types the callbacks by the first signature
  *   it tries. In `queryOptions`, a `select` made in place, such as
  *   `select: pluck('title')`, wouldn't compile.
- *
- * @internal
  */
 export type WithoutSelect<TOptions> = TOptions & {
   select?: { noSelect: true }
@@ -424,8 +403,7 @@ export type PlaceholderDataFunction<
 // type, in a function's parameter, a lower priority than one from queryFn or
 // initialData, which replaces it. A declared result type ranks lower still:
 // beside a function written for any data, a queryFn that takes its data type
-// only from that declared type gets unknown. Not exported, so that the API docs
-// don't list it as a type of its own.
+// only from that declared type gets unknown.
 type InferLast<T> = T extends unknown ? T : never
 
 /**
@@ -514,12 +492,6 @@ export type RefetchOnValue<
         NoInfer<TQueryKey>
       >,
     ) => boolean | 'always')
-
-/**
- * @deprecated Use {@link QueryBooleanOption}, the type of `retryOnMount`;
- * this name goes in 2.0.
- */
-export type RetryOnMountValue<TData, TError> = QueryBooleanOption<TData, TError>
 
 /**
  * An option that's on or off for a query, such as `enabled` or
@@ -868,7 +840,6 @@ export type DefinedInitialDataOptions<
  * `TQueryFnData` is what `queryFn` gives: the data itself, unless a fetch
  * makes the data out of several responses, such as the pages of a list.
  *
- * @deprecated What `defaultQueryOptions()` returns; this name goes in 2.0.
  * @internal
  */
 export type DefaultedQueryOptions<
@@ -1346,8 +1317,7 @@ export type DefinedInfiniteQueryResult<
   | InStatus<SeededSignals<TData, TError>, { status: 'success' }>
 
 // What such a list holds in every status: data and isError are those of a
-// seeded query, so that the list fits where one of its pages does. Not
-// exported, so that the API docs don't list it as a type of its own.
+// seeded query, so that the list fits where one of its pages does.
 type SeededSignals<TData, TError> = Omit<
   InfiniteQuerySignals<TData, TError>,
   'data' | 'isError'
@@ -1355,14 +1325,13 @@ type SeededSignals<TData, TError> = Omit<
   Pick<DefinedQueryResult<TData, TError>, 'data' | 'isError'>
 
 /** Default query options applied to every query unless overridden per-query. */
-export interface DefaultQueryOptions {
-  // A function of the query has only a plain function type here, without the
-  // method that StaleTimeValue, RefetchOnValue and QueryBooleanOption add for
-  // narrower keys, which a default never has: a default serves every query, so
-  // a function written for one query's data or error type mustn't fit. A
-  // default's function gets the error typed DefaultError, the error type of
-  // a query that names none, so one typed with those types and no type
-  // arguments fits.
+// A function of the query has only a plain function type here, without the
+// method that StaleTimeValue, RefetchOnValue and QueryBooleanOption add for
+// narrower keys, which a default never has: a default serves every query, so a
+// function written for one query's data or error type mustn't fit. A default's
+// function gets the error typed DefaultError, the error type of a query that
+// names none, so one typed with those types and no type arguments fits.
+export type DefaultQueryOptions = {
   /**
    * How long fetched data is considered fresh, in ms, or `'static'`. Defaults
    * to `0`.
@@ -1425,7 +1394,7 @@ export interface DefaultQueryOptions {
  * injector is destroyed, or the app it's part of is torn down, they no longer
  * run.
  */
-export interface DefaultMutationOptions {
+export type DefaultMutationOptions = {
   /** Retry policy on failure. Defaults to `0`: writes aren't retried. */
   retry?: RetryValue<DefaultError>
   /** Delay between retries, in ms or a function of the attempt. */
@@ -1456,7 +1425,7 @@ export interface DefaultMutationOptions {
 }
 
 /** Application-wide defaults configured via {@link withDefaultOptions}. */
-export interface DefaultOptions {
+export type DefaultOptions = {
   /** Defaults applied to all queries. */
   queries?: DefaultQueryOptions
   /** Defaults applied to all mutations. */

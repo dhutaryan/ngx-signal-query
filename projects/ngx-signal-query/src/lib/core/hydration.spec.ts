@@ -34,7 +34,7 @@ import { QueryClient } from './query-client'
 import type { QueryResult } from './types'
 import { deferred } from './utils'
 
-interface Todo {
+type Todo = {
   id: number
   title: string
 }

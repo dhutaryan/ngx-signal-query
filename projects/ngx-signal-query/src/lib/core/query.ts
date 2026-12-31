@@ -50,11 +50,11 @@ import type {
  *
  * @internal
  */
-export interface QuerySubscriber<
+export type QuerySubscriber<
   TData,
   TError = DefaultError,
   TQueryFnData = TData,
-> {
+> = {
   /**
    * How this observer would fetch the query right now, and when it wants it
    * refetched, read from its live options; `null` while it doesn't want the
@@ -116,7 +116,7 @@ export interface QuerySubscriber<
  *
  * @internal
  */
-export interface QueryConfig {
+export type QueryConfig = {
   key: QueryKey
   queryHash: string
   /**
@@ -167,11 +167,10 @@ export type FetchAttempt<TQueryFnData, TData> = (attempt: {
  * A query's state as the query keeps it, for the query alone. The
  * {@link QueryState} that everyone else reads is made from it (see
  * queryStateOf), and documents the fields that have the same name here. Four
- * go by TanStack Query's names there, with these names kept as deprecated
- * aliases until 2.0; fetchMeta stands for fetchDirection; and isInvalidated
- * counts a failed fetch too.
+ * go by TanStack Query's names there; fetchMeta stands for fetchDirection;
+ * and isInvalidated counts a failed fetch too.
  */
-interface InternalQueryState<TData, TError = DefaultError> {
+type InternalQueryState<TData, TError = DefaultError> = {
   data: TData | undefined
   status: QueryStatus
   error: TError | null
@@ -229,11 +228,6 @@ function queryStateOf<TData, TError>(
     isInvalidated:
       state.isInvalidated ||
       (state.status !== 'success' && state.errorUpdateCount > 0),
-    // The older names, until 2.0.
-    updatedAt: state.updatedAt,
-    isFetching: state.isFetching,
-    failureCount: state.failureCount,
-    failureReason: state.failureReason,
   }
 }
 
@@ -372,7 +366,7 @@ type Asker<TData, TError, TQueryFnData> =
  * A refetch asked for while a fetch of a query with no data yet runs, to run
  * once that fetch ends (see refetch).
  */
-interface QueuedRefetch<TData, TError, TQueryFnData> {
+type QueuedRefetch<TData, TError, TQueryFnData> = {
   /** Settles the promise that everyone who asked for the refetch shares. */
   readonly outcome: Deferred<TData>
   /**
@@ -389,7 +383,7 @@ interface QueuedRefetch<TData, TError, TQueryFnData> {
  * stopped. What it needs lives here and goes with it, so nothing carries over
  * to the next fetch.
  */
-interface InFlightFetch<TData, TError, TQueryFnData> {
+type InFlightFetch<TData, TError, TQueryFnData> = {
   /** Settles the promise that every caller joining the fetch shares. */
   readonly outcome: Deferred<TData>
   /** Its attempts: unsubscribing stops them. */

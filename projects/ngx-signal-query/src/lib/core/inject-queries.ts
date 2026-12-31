@@ -22,7 +22,7 @@ import { hashKey } from './utils'
 // writes that signal in place for as long as the key stays in the list.
 // Whatever is fetched for the query goes by what optionsFn gives right now
 // instead (see optionsByHash).
-interface Entry<TQueryFnData, TError, TData> {
+type Entry<TQueryFnData, TError, TData> = {
   hash: string
   options: WritableSignal<QueryOptions<TQueryFnData, TError, TData>>
   observer: QueryObserver<TQueryFnData, TError, TQueryFnData, TData>

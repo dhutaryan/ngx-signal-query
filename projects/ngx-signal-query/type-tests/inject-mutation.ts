@@ -1,6 +1,7 @@
 // Type tests for what a call of mutate() or mutateAsync() takes, its
-// variables and its callbacks, and for the result's context(), submittedAt()
-// and status checks: compiled by `pnpm test:types`, never run.
+// variables and its callbacks, and for the result's context(), submittedAt(),
+// failureCount(), reset() and status checks: compiled by `pnpm test:types`,
+// never run.
 import type { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import type { Signal } from '@angular/core'
 import { expectTypeOf } from 'expect-type'
@@ -37,6 +38,10 @@ expectTypeOf(rename).toEqualTypeOf<
 // a timestamp.
 expectTypeOf(rename.context()).toEqualTypeOf<Rollback | undefined>()
 expectTypeOf(rename.submittedAt()).toEqualTypeOf<number>()
+
+// failureCount() counts the run's failed attempts, and reset() takes nothing.
+expectTypeOf(rename.failureCount()).toEqualTypeOf<number>()
+expectTypeOf(rename.reset).toEqualTypeOf<() => void>()
 
 // For an onMutate that returns a promise, context() has the type that the
 // promise resolves to.

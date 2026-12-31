@@ -9,6 +9,11 @@ import {
   type RetryValue,
 } from 'ngx-signal-query'
 
+// How long queries stay in the cache, and polling while the page is hidden.
+withDefaultOptions({
+  queries: { gcTime: 60_000, refetchIntervalInBackground: true },
+})
+
 // Defaults serve every query or mutation, so their retry and retryDelay get the
 // error typed Error, the error type of one that names none...
 withDefaultOptions({

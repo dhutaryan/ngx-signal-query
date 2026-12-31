@@ -19,7 +19,7 @@ import type {
  *
  * @internal
  */
-export interface InfiniteQueryObserver<TData, TError> {
+export type InfiniteQueryObserver<TData, TError> = {
   result: InfiniteQuerySignals<TData, TError>
   destroy: () => void
 }

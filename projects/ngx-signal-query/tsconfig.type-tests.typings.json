@@ -1,0 +1,7 @@
+/* Checks the built typings themselves, which the other type tests skip, as an app does (skipLibCheck). With stripInternal on, the build leaves out a type marked internal even when a public one in the same file uses it, and reports nothing: in an app, it's any. */
+{
+  "extends": "./tsconfig.type-tests.json",
+  "compilerOptions": { "skipLibCheck": false },
+  "files": ["../../dist/ngx-signal-query/index.d.ts"],
+  "include": []
+}

@@ -70,7 +70,7 @@ export function countFailure<TError>(
 }
 
 /** @internal */
-export interface RetryerConfig<T, TError> {
+export type RetryerConfig<T, TError> = {
   // Makes an attempt; called again for each retry. The index counts the
   // attempts made before this one: 0 for the first.
   attempt: (attemptIndex: number) => Observable<T>

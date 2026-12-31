@@ -35,6 +35,14 @@ const todos = injectQuery(() => page)
 
 expectTypeOf(todos.data()).toEqualTypeOf<Todo[] | undefined>()
 
+// How long the query stays in the cache, and polling while the page is hidden.
+queryOptions({
+  queryKey: ['todos'],
+  queryFn: () => http.get<Todo[]>('/api/todos'),
+  gcTime: 60_000,
+  refetchIntervalInBackground: true,
+})
+
 // queryFn's context
 
 // The query function gets the key with the type queryKey has, and a signal.

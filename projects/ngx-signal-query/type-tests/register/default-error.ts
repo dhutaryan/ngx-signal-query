@@ -17,7 +17,6 @@ import {
   withMutationCache,
   withQueryCache,
   type DefaultError,
-  type DefaultedQueryOptions,
   type DefinedInfiniteQueryResult,
   type DefinedInitialDataInfiniteOptions,
   type DefinedInitialDataOptions,
@@ -808,9 +807,6 @@ expectTypeOf<QueryOptions>().toEqualTypeOf<
 >()
 expectTypeOf<DefinedInitialDataOptions>().toEqualTypeOf<
   DefinedInitialDataOptions<unknown, HttpErrorResponse>
->()
-expectTypeOf<DefaultedQueryOptions<Todo>>().toEqualTypeOf<
-  DefaultedQueryOptions<Todo, HttpErrorResponse>
 >()
 expectTypeOf<QueryResult>().toEqualTypeOf<
   QueryResult<unknown, HttpErrorResponse>

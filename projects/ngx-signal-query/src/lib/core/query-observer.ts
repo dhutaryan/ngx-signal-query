@@ -103,13 +103,13 @@ export type FetchArgsBuilder<TOptions, TData, TError, TQueryFnData> = (
  *
  * @internal
  */
-export interface QueryObserver<
+export type QueryObserver<
   TData,
   TError = DefaultError,
   TQueryFnData = TData,
   TSelected = TData,
   TOptions = ObserverOptions<TData, TError, TQueryFnData, TSelected>,
-> {
+> = {
   result: QueryResult<TData | TSelected, TError>
   destroy: () => void
   state: Signal<Readonly<QueryState<TData, TError>>>

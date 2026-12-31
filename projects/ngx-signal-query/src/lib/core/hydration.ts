@@ -14,7 +14,7 @@ import { survivesJson } from './utils'
  *
  * @internal
  */
-interface TransferredQuery {
+type TransferredQuery = {
   key: QueryKey
   // Carried rather than worked out again: JSON brings a class instance in the
   // key back as a plain object, which hashes differently.

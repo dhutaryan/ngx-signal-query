@@ -10,7 +10,7 @@ import type {
 // A page of a list of numbered items: two items from the param it's asked
 // for with on, each read as `<item>@v<version of the list>`, and the params
 // of the pages around it.
-export interface Page {
+export type Page = {
   items: string[]
   next: number | null
   previous: number | null

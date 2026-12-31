@@ -12,11 +12,11 @@ import type {
 } from './types'
 
 /** Options for {@link injectQueries}. */
-export interface InjectQueriesOptions<
+export type InjectQueriesOptions<
   TQueryFnData,
   TError = DefaultError,
   TData = TQueryFnData,
-> {
+> = {
   /**
    * One {@link QueryOptions} per query to run. The array may change between
    * evaluations: queries are matched to the previous set by `queryKey`, so a
@@ -163,8 +163,6 @@ type ResultsOf<TOptions, TError> = TOptions extends {
  * `Signal<Array<QueryResult<Todo>>>`. TypeScript infers from it what the
  * functions written in the list take (TListData and TListError), and what a
  * fetch without a type of its own gives (TQueryFnData).
- *
- * @internal
  */
 export type QueriesResults<
   TQueryFnData,
@@ -192,8 +190,6 @@ export type QueriesResults<
  *   would otherwise give TListError the widest error type in the list.
  *
  * TInferring stays `never` when type arguments are written out.
- *
- * @internal
  */
 export type QueriesOptionsFn<
   TQueryFnData,
