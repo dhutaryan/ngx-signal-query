@@ -18,9 +18,9 @@ export enum QueryClientFeatureKind {
  * `with*` helper such as {@link withDefaultOptions} rather than constructing it
  * directly; the `ɵ`-prefixed members are internal.
  */
-export interface QueryClientFeature<
+export type QueryClientFeature<
   K extends QueryClientFeatureKind = QueryClientFeatureKind,
-> {
+> = {
   ɵkind: K
   ɵproviders: Provider[]
 }

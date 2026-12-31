@@ -12,7 +12,7 @@ import type {
 
 // A page of a list of numbered items: two items, from the param it's asked
 // for with on, and the params of the pages around it.
-interface Page {
+type Page = {
   items: number[]
   next: number | null
   previous: number | null

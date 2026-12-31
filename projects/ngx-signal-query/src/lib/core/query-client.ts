@@ -153,22 +153,20 @@ export class QueryClient {
   }
 
   /**
-   * Returns the underlying query cache, which is internal.
+   * The cache of the queries, which the library's own inject functions reach
+   * through the client.
    *
-   * @deprecated Use `getQueryState()` or `getQueriesData()` for a snapshot of
-   *   queries, and `injectQuery()` or `queryEvents` to follow them; this
-   *   method goes in 2.0.
+   * @internal
    */
   getQueryCache(): QueryCache {
     return this.#cache
   }
 
   /**
-   * Returns the underlying mutation cache, which is internal.
+   * The cache of the mutations, which the library's own inject functions
+   * reach through the client.
    *
-   * @deprecated Use `injectMutationState()` or `mutationEvents` to follow
-   *   mutations, and `isMutating()` to count the pending ones; this method
-   *   goes in 2.0.
+   * @internal
    */
   getMutationCache(): MutationCache {
     return this.#mutationCache
@@ -187,8 +185,6 @@ export class QueryClient {
    * page renders without waiting on a timer; the browser polls and tries
    * again once it takes over. `gcTime` is always `Infinity` there.
    *
-   * @deprecated The client fills in the defaults for every query on its own;
-   *   this method goes in 2.0.
    * @internal
    */
   defaultQueryOptions<
@@ -236,8 +232,6 @@ export class QueryClient {
    * counts as unset. A default hook runs in the injection context of the
    * injector that provides the client.
    *
-   * @deprecated The client fills in the defaults for every mutation on its
-   *   own; this method goes in 2.0.
    * @internal
    */
   defaultMutationOptions<TData, TError, TVariables, TContext>(

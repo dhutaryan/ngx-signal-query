@@ -273,10 +273,7 @@ export class FocusDemo {
     const expected: Record<string, number> = {}
 
     for (const spec of this.#specs) {
-      const state = this.#client
-        .getQueryCache()
-        .find([...KEY, spec.id])
-        ?.state()
+      const state = this.#client.getQueryState([...KEY, spec.id])
       const stale =
         state?.status !== 'success' ||
         state.isInvalidated ||
@@ -291,19 +288,12 @@ export class FocusDemo {
   }
 
   // How long the row's data stays fresh, for the rows with a staleTime.
-  #freshness(spec: RowSpec): string {
-    if (!spec.staleTime) return ''
-
-    const state = this.#client
-      .getQueryCache()
-      .find([...KEY, spec.id])
-      ?.state()
-
-    if (state?.status !== 'success') return ''
+  #freshness({ results: [result], staleTime }: RowSpec): string {
+    if (!staleTime || !result.isSuccess()) return ''
 
     // The clock ticks once a second, so the data can be newer than its tick.
-    const age = Math.max(0, this.#now() - state.dataUpdatedAt)
-    const left = spec.staleTime - age
+    const age = Math.max(0, this.#now() - result.dataUpdatedAt())
+    const left = staleTime - age
 
     return left > 0 ? `fresh ${Math.ceil(left / 1000)} s` : 'stale'
   }

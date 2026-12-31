@@ -10,6 +10,7 @@ import {
   type MutationSnapshot,
   type MutationState,
   type MutationStateOptions,
+  type MutationStatus,
 } from 'ngx-signal-query'
 
 type Todo = { id: number; title: string }
@@ -20,6 +21,19 @@ declare const http: HttpClient
 declare const injector: Injector
 
 const todoId = signal(1)
+
+// A run's state has these fields and no others.
+expectTypeOf<MutationState<Todo, ApiError, number, Todo[]>>().toEqualTypeOf<{
+  status: MutationStatus
+  isPaused: boolean
+  data: Todo | undefined
+  error: ApiError | null
+  variables: number | undefined
+  context: Todo[] | undefined
+  failureCount: number
+  failureReason: ApiError | null
+  submittedAt: number
+}>()
 
 // Without select, each item is a run's state, read-only like the one a cache
 // callback gets. The filters can match any mutation, so the data, the variables

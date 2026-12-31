@@ -51,7 +51,6 @@ import type {
   InfiniteQueryFunctionContext,
   QueryFunctionContext,
   QueryKey,
-  QueryState,
 } from './types'
 import { deferred } from './utils'
 
@@ -617,7 +616,7 @@ describe('QueryClient', () => {
       expect(before?.isInvalidated).toBe(false)
     })
 
-    it("holds TanStack Query's fields and the four older names, and nothing else", () => {
+    it("holds TanStack Query's fields and nothing else", () => {
       client.setQueryData(['todos'], 'a')
 
       expect(Object.keys(client.getQueryState(['todos']) ?? {}).sort()).toEqual(
@@ -628,62 +627,15 @@ describe('QueryClient', () => {
           'error',
           'errorUpdateCount',
           'errorUpdatedAt',
-          'failureCount',
-          'failureReason',
           'fetchFailureCount',
           'fetchFailureReason',
           'fetchMeta',
           'fetchStatus',
-          'isFetching',
           'isInvalidated',
           'status',
-          'updatedAt',
         ],
       )
     })
-
-    it('reads the four older names as the new ones, until 2.0', fakeAsync(() => {
-      const attempts: Array<Subject<string>> = []
-      // The new names, with the values that the older ones read.
-      const older = ({
-        updatedAt,
-        isFetching,
-        failureCount,
-        failureReason,
-      }: QueryState<unknown, Error>) => ({
-        dataUpdatedAt: updatedAt,
-        fetchStatus: isFetching ? 'fetching' : 'idle',
-        fetchFailureCount: failureCount,
-        fetchFailureReason: failureReason,
-      })
-      const state = () => client.getQueryState(['todos'])!
-
-      client
-        .query({
-          queryKey: ['todos'],
-          queryFn: () => {
-            const attempt = new Subject<string>()
-
-            attempts.push(attempt)
-
-            return attempt
-          },
-          retry: 1,
-          retryDelay: 10,
-        })
-        .catch(() => {})
-      attempts[0].error(new Error('first'))
-
-      // A retry in flight, after a failed attempt.
-      expect(state()).toEqual(jasmine.objectContaining(older(state())))
-
-      tick(10)
-      attempts[1].next('a')
-      attempts[1].complete()
-
-      // The data in, at the time it landed.
-      expect(state()).toEqual(jasmine.objectContaining(older(state())))
-    }))
   })
 
   describe('getQueriesData', () => {

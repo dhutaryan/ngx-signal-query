@@ -6,6 +6,8 @@
     "outDir": "../../out-tsc/lib",
     "declaration": true,
     "declarationMap": true,
+    /* What is marked @internal stays out of the typings. Any comment above a declaration counts, so one that only mentions the tag removes it too. */
+    "stripInternal": true,
     "sourceMap": true,
     "inlineSources": true,
     "types": []

@@ -331,8 +331,7 @@ export type MutateOptions<
 
 // What mutate() and mutateAsync() take: the variables, and the callbacks of
 // the call. The variables can be left out when undefined fits them, such as
-// for a mutationFn whose parameter is optional. Not exported, so that the
-// API docs don't list it as a type of its own.
+// for a mutationFn whose parameter is optional.
 type MutateArgs<TData, TError, TVariables, TContext> =
   undefined extends TVariables
     ? [

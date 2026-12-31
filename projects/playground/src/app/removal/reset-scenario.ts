@@ -14,7 +14,13 @@ import {
 
 import { Log } from '../core/log/log'
 import { type CardRow, RemovalCard, viewRow } from './removal-card'
-import { RemovalTrace, describe, held, shown } from './removal-trace'
+import {
+  RemovalTrace,
+  describe,
+  held,
+  injectEntry,
+  shown,
+} from './removal-trace'
 import { RemovalView, VIEW_OPTIONS } from './removal-view'
 
 /** Under the demo's own prefix, so the other demos' invalidations can't touch it. */
@@ -88,16 +94,7 @@ export class ResetScenario {
   readonly #before = signal(0)
   #edits = 0
 
-  /**
-   * The key's entry, live: undefined while the cache has none. The cache
-   * itself is reactive, unlike the client's reads.
-   */
-  readonly #entry = computed(() =>
-    this.#client
-      .getQueryCache()
-      .findAll({ queryKey: KEY, exact: true })[0]
-      ?.state(),
-  )
+  readonly #entry = injectEntry(KEY)
 
   protected readonly code = CODE
   protected readonly since = signal('mount')

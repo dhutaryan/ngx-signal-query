@@ -7,7 +7,6 @@ import {
   mutationOptions,
   queryOptions,
   type DataTag,
-  type DefaultedQueryOptions,
   type FetchDirection,
   type FetchMeta,
   type FetchStatus,
@@ -320,6 +319,13 @@ client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
   gcTime: '60000',
 })
 
+// It retries as it's told, and replaces a fetch in flight with cancelRefetch.
+client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
+  retry: 2,
+  retryDelay: 1_000,
+  cancelRefetch: true,
+})
+
 // It takes staleTime as a query does: a number of ms, 'static', or a function
 // of the query, with the data type of queryFn and the key's type.
 client.fetchQuery(['todos'], () => http.get<Todo[]>('/api/todos'), {
@@ -526,30 +532,30 @@ showUserPages(
   client.infiniteQuery({ ...todoList, select: ({ pages }) => pages.length }),
 )
 
-// defaultQueryOptions()
+// The client's members
 
-// It fills in the defaults for any kind of query: the data type comes from
-// the options, and so does what queryFn gives, the data itself or a page.
-expectTypeOf(client.defaultQueryOptions(list)).toEqualTypeOf<
-  DefaultedQueryOptions<Todo[], Error, Todo[]>
+// These and no others: what only the library uses, such as the caches, is
+// marked internal and stays out of the typings (see stripInternal in
+// tsconfig.lib.json). A new member goes in the list too.
+expectTypeOf<keyof QueryClient>().toEqualTypeOf<
+  | 'cancelQueries'
+  | 'clear'
+  | 'fetchQuery'
+  | 'getQueriesData'
+  | 'getQueryData'
+  | 'getQueryState'
+  | 'infiniteQuery'
+  | 'invalidateQueries'
+  | 'isFetching'
+  | 'isMutating'
+  | 'mutationEvents'
+  | 'query'
+  | 'queryEvents'
+  | 'refetchQueries'
+  | 'removeQueries'
+  | 'setQueriesData'
+  | 'setQueryData'
 >()
-expectTypeOf(client.defaultQueryOptions(todoList)).toEqualTypeOf<
-  DefaultedQueryOptions<InfiniteData<TodoPage, number>, Error, TodoPage>
->()
-
-// A definition with a select fits too, and its select is left out of the type:
-// the defaults are about the query, which holds what queryFn gives.
-expectTypeOf(client.defaultQueryOptions(openCount)).toEqualTypeOf<
-  DefaultedQueryOptions<Todo[], Error, Todo[]>
->()
-
-// Written in the call, the options take the data type from queryFn.
-expectTypeOf(
-  client.defaultQueryOptions({
-    queryKey: ['todos'],
-    queryFn: () => http.get<Todo[]>('/api/todos'),
-  }),
-).toEqualTypeOf<DefaultedQueryOptions<Todo[], Error, Todo[]>>()
 
 // A definition's key in getQueryData and setQueryData
 
@@ -638,6 +644,11 @@ expectTypeOf(client.getQueryData(['todos'])).toBeUnknown()
 // A definition's key goes wherever a key does, such as into a filter.
 client.invalidateQueries({ queryKey: todoQuery.queryKey })
 
+// An invalidation refetches the queries on screen, or none.
+client.invalidateQueries({ queryKey: ['todos'], refetchType: 'none' })
+// @ts-expect-error -- 'active' or 'none'
+client.invalidateQueries({ queryKey: ['todos'], refetchType: 'all' })
+
 // An updater narrows the data as it would any union.
 const shape = queryOptions({
   queryKey: ['shape'],
@@ -699,8 +710,8 @@ if (todoState) {
   todoState.status = 'error'
 }
 
-// The state has TanStack Query's field names, and the four older ones until
-// 2.0: these fields and no others, nothing of what the query keeps besides.
+// The state has TanStack Query's field names: these fields and no others,
+// nothing of what the query keeps besides.
 expectTypeOf<QueryState<Todo, ApiError>>().toEqualTypeOf<{
   data: Todo | undefined
   dataUpdatedAt: number
@@ -714,10 +725,6 @@ expectTypeOf<QueryState<Todo, ApiError>>().toEqualTypeOf<{
   fetchFailureReason: ApiError | null
   fetchMeta: FetchMeta | null
   isInvalidated: boolean
-  updatedAt: number
-  isFetching: boolean
-  failureCount: number
-  failureReason: ApiError | null
 }>()
 
 // fetchMeta tells which way an infinite query's latest fetch adds a page.

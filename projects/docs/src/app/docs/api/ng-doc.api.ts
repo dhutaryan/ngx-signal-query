@@ -2,13 +2,13 @@ import { type NgDocApi } from '@ng-doc/core'
 
 const Api: NgDocApi = {
   title: 'API Reference',
-  order: 8,
+  order: 9,
   scopes: [
     {
       name: 'ngx-signal-query',
       route: 'ngx-signal-query',
-      include: 'projects/ngx-signal-query/src/lib/**/*.ts',
-      exclude: 'projects/ngx-signal-query/src/lib/**/*.spec.ts',
+      // Exactly what the package exports.
+      include: 'projects/ngx-signal-query/src/public-api.ts',
     },
   ],
 }

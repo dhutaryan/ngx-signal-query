@@ -5,7 +5,7 @@ import type { QueryCacheConfig } from '../features/with-query-cache'
 import type { DefaultOptions } from './types'
 
 /** @internal */
-export interface QueryClientConfig {
+export type QueryClientConfig = {
   defaultOptions?: DefaultOptions
 }
 

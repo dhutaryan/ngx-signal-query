@@ -19,7 +19,6 @@ import {
   type RefetchIntervalValue,
   type RefetchOnValue,
   type RefetchOptions,
-  type RetryOnMountValue,
   type StaleTimeValue,
 } from 'ngx-signal-query'
 
@@ -43,12 +42,15 @@ expectTypeOf(todos.isFetched()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isFetchedAfterMount()).toEqualTypeOf<boolean>()
 
 // What the fetch is doing, which failure the query shows, whether the options
-// leave it enabled, and when its fetches failed.
+// leave it enabled, and when its data came and its fetches failed.
 expectTypeOf(todos.fetchStatus()).toEqualTypeOf<FetchStatus>()
+expectTypeOf(todos.isFetching()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isRefetching()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.failureCount()).toEqualTypeOf<number>()
 expectTypeOf(todos.isLoadingError()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isRefetchError()).toEqualTypeOf<boolean>()
 expectTypeOf(todos.isEnabled()).toEqualTypeOf<boolean>()
+expectTypeOf(todos.dataUpdatedAt()).toEqualTypeOf<number>()
 expectTypeOf(todos.errorUpdatedAt()).toEqualTypeOf<number>()
 expectTypeOf(todos.errorUpdateCount()).toEqualTypeOf<number>()
 
@@ -796,11 +798,6 @@ injectQuery(() => ({
   // @ts-expect-error -- true, false or 'always'
   refetchOnMount: () => 'never',
 }))
-
-// RetryOnMountValue, deprecated, is the type retryOnMount has now.
-expectTypeOf<RetryOnMountValue<Todo, Error>>().toEqualTypeOf<
-  QueryBooleanOption<Todo, Error>
->()
 
 // withDefaultOptions takes both, a function getting any query's state...
 withDefaultOptions({

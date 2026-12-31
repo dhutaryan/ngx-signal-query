@@ -1,5 +1,11 @@
-import { Injectable, signal } from '@angular/core'
-import type { QueryResult, QueryState } from 'ngx-signal-query'
+import { Injectable, type Signal, signal } from '@angular/core'
+import { toSignal } from '@angular/core/rxjs-interop'
+import {
+  type QueryKey,
+  type QueryResult,
+  type QueryState,
+  injectQueryClient,
+} from 'ngx-signal-query'
 import { type Observable, map, timer } from 'rxjs'
 
 /** How long the fake server takes to answer, in ms. */
@@ -33,13 +39,29 @@ export class RemovalTrace {
   }
 }
 
+/**
+ * What the cache holds for the key, live: undefined while it has no entry.
+ * The client's reads are snapshots, so this reads again on every change that
+ * the cache reports.
+ */
+export function injectEntry(
+  key: QueryKey,
+): Signal<Readonly<QueryState> | undefined> {
+  const client = injectQueryClient()
+
+  return toSignal(
+    client.queryEvents.pipe(map(() => client.getQueryState(key))),
+    { initialValue: client.getQueryState(key) },
+  )
+}
+
 /** What a component shows: its data, else whether it's loading. */
 export function shown(result: QueryResult<string>): string {
   return result.data() ?? (result.isFetching() ? 'loading…' : '—')
 }
 
 /** What a cache entry holds, the way shown() puts it. */
-export function held(state: QueryState<unknown, unknown>): string {
+export function held(state: QueryState): string {
   return (
     (state.data as string | undefined) ??
     (state.fetchStatus === 'fetching' ? 'loading…' : '—')
@@ -47,7 +69,7 @@ export function held(state: QueryState<unknown, unknown>): string {
 }
 
 /** held(), plus what the entry is doing: fetching, or marked invalidated. */
-export function describe(state: QueryState<unknown, unknown>): string {
+export function describe(state: QueryState): string {
   const busy =
     state.fetchStatus === 'fetching' && state.data !== undefined
       ? 'fetching'
