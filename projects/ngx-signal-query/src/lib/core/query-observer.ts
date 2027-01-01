@@ -17,7 +17,6 @@ import { startPolling } from './polling'
 import { QueryClient } from './query-client'
 import {
   applyInitialData,
-  fetchedCount,
   type FetchArgs,
   type Query,
   type QuerySubscriber,
@@ -225,19 +224,19 @@ export function createQueryObserver<
   //   with query when the subscriber effect runs;
   // - cached: the cache's entry for the key right now, undefined after
   //   removeQueries;
-  // - since: the query that resolve() turned the observer to last, with its
-  //   fetchedCount at that point: isFetchedAfterMount's baseline.
+  // - since: the query that resolve() turned the observer to last, with what
+  //   had landed in it last at that point, for isFetchedAfterMount.
   //   switchedSince holds `since` as it was at the last switch.
 
-  // A query the observer turned to, and how many times something had landed
-  // in it by then.
+  // A query the observer turned to, and what had landed in it last by then
+  // (see Query#lastLanding).
   type TurnedTo = {
     q: Query<TData, TError, TQueryFnData>
-    fetchedCount: number
+    landing: object | null
   }
 
   // The query the observer turned to last: isFetchedAfterMount tells from it
-  // whether something has landed in the query since (see fetchedCount).
+  // whether something has landed in the query since.
   const since = signal<TurnedTo | undefined>(undefined)
 
   // `since` as it was when the effects last switched the observer to a query
@@ -257,12 +256,12 @@ export function createQueryObserver<
   //
   // When it gives another query than last time (the first one, a new key's,
   // a key coming back, a new entry after removeQueries or clear()), the
-  // observer turns to that query: `since` records it with its fetchedCount
-  // at that point, isFetchedAfterMount's baseline. For the query the effects
-  // last switched to, `since` takes back the baseline noted at the switch
+  // observer turns to that query: `since` records it with what had landed in
+  // it last, which isFetchedAfterMount goes by. For the query the effects
+  // last switched to, `since` takes back what it was at the switch
   // (switchedSince). Each fetch that the observer asks for resolves its
   // query here first, so a response that comes back at once counts as
-  // landing after the baseline, however late the effects catch up.
+  // landing after that, however late the effects catch up.
   const resolve = (
     key: QueryKey,
     options: ReturnType<typeof defaultedOptions> = untracked(defaultedOptions),
@@ -278,7 +277,7 @@ export function createQueryObserver<
       since.set(
         switchedSince?.q === q
           ? switchedSince
-          : { q, fetchedCount: fetchedCount(q.state()) },
+          : { q, landing: q.lastLanding() },
       )
     }
 
@@ -321,7 +320,8 @@ export function createQueryObserver<
   // query on a switch: a key change, or the key coming back after a removal.
   // Taken synchronously before the switch, so it can't miss a just-resolved
   // value. Unlike TanStack's lastQueryWithDefinedData, it doesn't follow the
-  // query afterwards: the function gets the data that was on screen.
+  // query afterwards: the function gets the data that was on screen. A reset of
+  // the query on screen unsets it (see subscriber.onReset).
   const lastQuery = signal<QuerySnapshot<TData, TError> | undefined>(undefined)
 
   // Whether the options have a select, as the key effect last saw them; true
@@ -390,10 +390,10 @@ export function createQueryObserver<
   }
 
   // How this observer would refetch q by hand, like refetch() does, enabled
-  // or not, from the live options; null while there are none (see
-  // liveOptions), or once the key has moved on. Before the key effect above
-  // catches up, queryFn already fetches the next query's data, so q must not
-  // be fetched with it.
+  // or not, and the initialData it has for q, from the live options; null
+  // while there are none (see liveOptions), or once the key has moved on.
+  // Before the key effect above catches up, queryFn and initialData are the
+  // next query's already, so q mustn't be fetched or seeded with them.
   const refetchOptionsFor = (
     q: Query<TData, TError, TQueryFnData>,
   ): ReturnType<
@@ -403,13 +403,13 @@ export function createQueryObserver<
 
     if (!options || hashKey(options.queryKey) !== q.queryHash) return null
 
-    const { staleTime, refetchOnWindowFocus, refetchOnReconnect } = options
-
     return {
       ...fetchArgs(options),
-      staleTime,
-      refetchOnWindowFocus,
-      refetchOnReconnect,
+      staleTime: options.staleTime,
+      refetchOnWindowFocus: options.refetchOnWindowFocus,
+      refetchOnReconnect: options.refetchOnReconnect,
+      initialData: options.initialData,
+      initialDataUpdatedAt: options.initialDataUpdatedAt,
     }
   }
 
@@ -456,7 +456,8 @@ export function createQueryObserver<
   // refetched: refetchOptionsFor(q) while it is enabled, null while it is
   // disabled. Polling goes by it, and so does every fetch that the query
   // makes for this observer through the subscriber below:
-  // - the refetch that invalidateQueries() or refetchQueries() asks for;
+  // - the refetch that invalidateQueries(), refetchQueries() or
+  //   resetQueries() asks for;
   // - a refetch on window focus or on reconnect;
   // - the refetch an invalidation queues during a first load;
   // - the queryFn of each request after a fetch's first, a retry's included.
@@ -500,6 +501,11 @@ export function createQueryObserver<
     },
     fetches: (queryHash) => !destroyed && subscriber.asksFor(queryHash),
     structuralSharing: () => liveOptions()?.structuralSharing,
+    onReset: () => {
+      // Neither placeholderData nor select may bring the old data back.
+      lastQuery.set(undefined)
+      forgetSelection()
+    },
   }
 
   // Runs `act` on behalf of this observer, on the query that the live options
@@ -625,6 +631,13 @@ export function createQueryObserver<
   // 'static'. A fetch from before the invalidation that still runs is joined,
   // not replaced; isInvalidated outlives it, so the next trigger refetches.
   //
+  // A reset is a trigger: resetQueries() fetches each active query itself too,
+  // but skips one whose options throw or disable it then, such as options that
+  // read another query reset with it. This effect fetches the skipped one, like
+  // a new query, once its options let it (see Query#isReset). `enabled` alone
+  // wouldn't tell when: the other query may have its data back before the
+  // effect runs, and `enabled` then reads the same as at the last run.
+  //
   // A function in `enabled` is asked at each run here, untracked, with the
   // query as it is now, so an answer that the query's state or a signal
   // turns to yes fetches nothing by itself. The options turn `enabled` on
@@ -638,6 +651,7 @@ export function createQueryObserver<
 
     started = true
 
+    const reset = observed.isReset()
     const option = enabledOption()
     const previous = lastRun
 
@@ -646,11 +660,17 @@ export function createQueryObserver<
     if (!untracked(() => enables(option, observed))) return
 
     if (
+      !reset &&
       previous?.q === observed &&
       untracked(() => enables(previous.option, observed))
     ) {
       return
     }
+
+    // Tracked, so this effect runs again once the options change, as long as
+    // no fetch has started since the reset: those of an injectQueries list may
+    // still throw here, and another reset may come.
+    if (reset) live()
 
     asObserver(({ q, options, args, by }) => {
       const fetches = starting
@@ -785,7 +805,7 @@ export function createQueryObserver<
   // placeholder layer, it goes by defaultedOptions, not by live: the options
   // function of an injectQueries list may read the list's own results, and
   // reading live here would make that a cycle.
-  const { resultState, resultError } = applySelect(
+  const { resultState, resultError, forgetSelection } = applySelect(
     defaultedOptions,
     query,
     resolved,
@@ -837,16 +857,17 @@ export function createQueryObserver<
     // option at its own moments instead, so a function's answer may turn
     // true here with nothing fetched until the next of them.
     isEnabled: enabled,
-    isFetched: computed(() => fetchedCount(query().state()) > 0),
+    isFetched: computed(() => query().lastLanding() !== null),
     // query() first: a first read resolves the query, which sets `since`.
     // Until the effects catch up with a query the observer has turned to,
     // the observed query has nothing landed since.
     isFetchedAfterMount: computed(() => {
       const q = query()
       const turnedTo = since()
+      const landing = q.lastLanding()
 
       return (
-        turnedTo?.q === q && fetchedCount(q.state()) > turnedTo.fetchedCount
+        turnedTo?.q === q && landing !== null && landing !== turnedTo.landing
       )
     }),
     failureCount: computed(() => query().state().fetchFailureCount),

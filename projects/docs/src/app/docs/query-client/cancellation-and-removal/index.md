@@ -1,4 +1,4 @@
-Three more client methods act on the cache by force: one stops fetches, one deletes entries, and one empties the whole cache. The first two take the same [filters](/query-client/filters) as everything else.
+Four more client methods act on the cache by force: one stops fetches, one deletes entries, one starts queries over, and one empties the whole cache. The first three take the same [filters](/query-client/filters) as everything else.
 
 ## `cancelQueries` — stop in-flight fetches
 
@@ -37,6 +37,31 @@ A component's options function runs again whenever a signal it reads changes, on
 Reach for it when data should be **gone**, not merely refreshed, such as when leaving a feature area for good, to free memory you won't need again. On logout, empty the whole cache with [`clear()`](/query-client/cancellation-and-removal#clear--empty-the-cache) instead: it removes every query the same way, and forgets the mutations too.
 
 For the everyday "this data changed, go get it again", you want [invalidation](/query-client/query-invalidation), not removal — removal throws the data away, invalidation refreshes it in place.
+
+## `resetQueries` — start over
+
+Puts matching queries back to how a new one starts, and loads the ones on screen again. Invalidation leaves the old data up until the new data lands. A reset takes it away at once, so the page shows its loading state, or its `placeholderData`:
+
+```ts
+protected async startOver(): Promise<void> {
+  await this.#client.resetQueries({ queryKey: ['checkout'] })
+  this.#router.navigate(['/checkout', 'cart'])
+}
+```
+
+Reach for it when the old data mustn't stay on screen: a checkout that starts over, or a header that stays through an account switch.
+
+A query that was reset has no data and no error, and its `isFetched()` is `false` again. If a component shows it with `initialData`, it gets that back, and a function there is called anew. Each query that an enabled component shows loads right away, once however many components show it. The rest load when a component next shows them or turns `enabled` on. What counts is `enabled` at the time of the call. So when the same handler has just signed the user out, a query that the sign-out turned off isn't fetched, and its component shows nothing.
+
+A query that [depends on another one](/queries/dependent-queries) waits for it, as on its first load. So read the other one's data with `?.`: options that read `user.data()!.id` throw after a reset until the user is back. The promise doesn't wait for such a query. To wait for it too, ask for it with `query()`, which shares the component's fetch:
+
+```ts
+await this.#client.resetQueries({ queryKey: ['checkout'] })
+
+const cart = this.#client.getQueryData(this.#queries.cart().queryKey)
+
+if (cart) await this.#client.query(this.#queries.shipping(cart.id))
+```
 
 ## `clear` — empty the cache
 
@@ -81,6 +106,7 @@ A call that waits for a fetch you cancel or remove still settles:
 
 - After **`cancelQueries`**, a `query()`, `infiniteQuery()` or `fetchQuery()` waiting for the fetch resolves with the data the cache holds or, if it holds none yet, rejects with a `CancelledError`.
 - After **`removeQueries`** or **`clear`**, it rejects with a `CancelledError`, even if the query had data: the data is gone.
+- After **`resetQueries`**, it gets the outcome of the new fetch, or rejects with a `CancelledError` if none starts right away.
 - `refetch()` and `invalidateQueries()` resolve either way, unless `refetch()` is called with `throwOnError: true`: then it settles like a `query()` call.
 - A mutation's `mutateAsync()` settles as the mutation does: `clear()` doesn't stop one in flight, and one that waits in its scope rejects with a `CancelledError`.
 
@@ -106,8 +132,11 @@ try {
 | `refetchQueries` | yes | yes (if observed) | refresh what's on screen now |
 | `cancelQueries` | yes | no | stop a fetch you don't want |
 | `removeQueries` | no | no | some data should be gone (cleanup) |
+| `resetQueries` | no | yes (if observed) | start over, with no old data on screen |
 | `clear` | no | no | everything should be gone, mutations too (logout) |
 
 ## A note if you're coming from TanStack Query
 
+- **A reset asks an `initialData` function again.** TanStack puts back what the function gave when the query was created, such as a row from the previous account's list.
+- **After a reset, a dependent query waits for the one it depends on**, and the promise of `resetQueries` doesn't cover it. TanStack fetches both at once, the dependent one while the other's data is gone, and its promise covers both.
 - **Cancelling a refetch that replaced a fetch in flight goes back to before both.** TanStack goes back to the state as the refetch started, which holds the failed attempts and the page direction of the fetch that it replaced. So when a refetch of a list fails, a next page is asked for, and a refetch replaces it, cancelling that refetch leaves `isFetchNextPageError()` `true` there, for the error that the refetch of the list left. Here the list reads as it did before the next page was asked for: `isRefetchError()` is `true`.

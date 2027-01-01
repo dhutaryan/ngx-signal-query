@@ -150,7 +150,7 @@ When the list refetches, whatever asks for it (it's stale as a component shows i
 
 It fetches fewer pages when `getNextPageParam` says there's no next one sooner. A retry goes on from the page that failed rather than starting over: with page 3 failing once above, the params asked for are `0, 3, 3, 5`.
 
-The first page's own param is used whatever it is, `null` included. `initialPageParam` only counts while the list holds no pages: on its first load, or once [`removeQueries()`](/query-client/cancellation-and-removal) has removed them.
+The first page's own param is used whatever it is, `null` included. `initialPageParam` only counts while the list holds no pages: on its first load, or once [`removeQueries()` or `resetQueries()`](/query-client/cancellation-and-removal) has taken them away.
 
 A page added to pages read before an invalidation doesn't make them fresh: the list keeps the stale mark from [`invalidateQueries()`](/query-client/query-invalidation) and refetches the next time stale data would.
 

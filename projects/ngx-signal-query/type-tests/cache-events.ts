@@ -56,7 +56,13 @@ client.queryEvents.subscribe((event) => {
 
   if (event.type === 'updated') {
     expectTypeOf(event.action.type).toEqualTypeOf<
-      'fetch' | 'failed' | 'success' | 'error' | 'invalidate' | 'cancel'
+      | 'fetch'
+      | 'failed'
+      | 'success'
+      | 'error'
+      | 'invalidate'
+      | 'cancel'
+      | 'reset'
     >()
   }
 

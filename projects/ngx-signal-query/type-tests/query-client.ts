@@ -553,6 +553,7 @@ expectTypeOf<keyof QueryClient>().toEqualTypeOf<
   | 'queryEvents'
   | 'refetchQueries'
   | 'removeQueries'
+  | 'resetQueries'
   | 'setQueriesData'
   | 'setQueryData'
 >()

@@ -2292,6 +2292,823 @@ describe('injectQuery', () => {
     }))
   })
 
+  // resetQueries() puts the matching queries back to how a new one starts, and
+  // loads the ones on screen again. What a component showed before is gone at
+  // once, rather than when the new data lands.
+  describe('resetQueries', () => {
+    it('shows the loading state at once, and loads the query once for all its components', fakeAsync(() => {
+      const { queryFn, resolve } = requests<string>()
+      const { fixture, results } = mountMany(2, () => ({
+        queryKey: ['cart'],
+        queryFn,
+        staleTime: Infinity,
+      }))
+
+      resolve('old cart')
+
+      const reset = settled(client.resetQueries({ queryKey: ['cart'] }))
+
+      expect(results.map((cart) => cart.data())).toEqual([undefined, undefined])
+      expect(results.map((cart) => cart.isLoading())).toEqual([true, true])
+
+      fixture.detectChanges()
+      flushMicrotasks()
+
+      expect(queryFn).toHaveBeenCalledTimes(2)
+      expect(reset).toEqual({})
+
+      resolve('new cart')
+      fixture.detectChanges()
+      flushMicrotasks()
+
+      expect(results.map((cart) => cart.data())).toEqual([
+        'new cart',
+        'new cart',
+      ])
+      expect(queryFn).toHaveBeenCalledTimes(2)
+      expect(reset).toEqual({ value: undefined })
+    }))
+
+    // In a disabled component: no new fetch takes them away there, only the
+    // reset does. Stopping the fetch in flight mustn't bring them back.
+    it('takes the error and the failure counts away too', () => {
+      const { queryFn, fail } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['report'],
+        queryFn,
+        enabled: false,
+        retry: false,
+      }))
+
+      result.refetch()
+      fail(new Error('down'))
+      result.refetch()
+      client.resetQueries({ queryKey: ['report'] })
+
+      expect(result.status()).toBe('pending')
+      expect(result.error()).toBeNull()
+      expect(result.errorUpdateCount()).toBe(0)
+      expect(result.errorUpdatedAt()).toBe(0)
+      expect(result.failureCount()).toBe(0)
+      expect(result.failureReason()).toBeNull()
+    })
+
+    it("leaves a query nobody shows without data, so it loads like a new one once it's shown", () => {
+      const { queryFn } = requests<string>()
+
+      cache(['cart'])
+      client.resetQueries({ queryKey: ['cart'] })
+
+      // With these options a component doesn't refetch data the cache holds.
+      const { result } = mount(() => ({
+        queryKey: ['cart'],
+        queryFn,
+        staleTime: Infinity,
+        refetchOnMount: false,
+      }))
+
+      expect(result.isLoading()).toBe(true)
+      expect(queryFn).toHaveBeenCalledTimes(1)
+    })
+
+    it("takes the data from a disabled component, and doesn't fetch for it", fakeAsync(() => {
+      const queryFn = answers()
+
+      cache(['report'])
+
+      const { fixture, result } = mount(() => ({
+        queryKey: ['report'],
+        queryFn,
+        enabled: false,
+      }))
+      const reset = settled(client.resetQueries({ queryKey: ['report'] }))
+
+      fixture.detectChanges()
+      flushMicrotasks()
+
+      expect(result.data()).toBeUndefined()
+      expect(result.status()).toBe('pending')
+      expect(result.isFetching()).toBe(false)
+      expect(queryFn).not.toHaveBeenCalled()
+      expect(reset).toEqual({ value: undefined })
+    }))
+
+    // The header stays on screen when the user signs out: one handler changes
+    // the user and resets the queries, before change detection runs.
+    it('fetches nothing for a component whose enabled has just turned off, such as on a sign-out', () => {
+      const userId = signal<number | null>(1)
+      const { queryFn, resolve } = requests<string>()
+      const { fixture, result } = mount(() => ({
+        queryKey: ['profile'],
+        queryFn,
+        enabled: userId() !== null,
+      }))
+
+      resolve('Ann')
+      userId.set(null)
+      client.resetQueries()
+      fixture.detectChanges()
+
+      expect(result.data()).toBeUndefined()
+      expect(queryFn).toHaveBeenCalledTimes(1)
+
+      userId.set(2)
+      fixture.detectChanges()
+
+      expect(queryFn).toHaveBeenCalledTimes(2)
+    })
+
+    it('stops a fetch in flight, and gives whoever waited for it what the new one brings', fakeAsync(() => {
+      const { queryFn, resolve, cancelled } = requests<string>()
+      const { result } = mount(() => ({ queryKey: ['cart'], queryFn }))
+      // One waits for the first load, the other for the refetch after it.
+      const joined = settled(client.query({ queryKey: ['cart'], queryFn }))
+      const refetched = settled(result.refetch())
+      const reset = settled(client.resetQueries({ queryKey: ['cart'] }))
+
+      flushMicrotasks()
+
+      expect(cancelled()).toBe(1)
+      expect(queryFn).toHaveBeenCalledTimes(2)
+      expect(joined).toEqual({})
+      expect(refetched).toEqual({})
+      expect(reset).toEqual({})
+
+      resolve('new cart')
+      flushMicrotasks()
+
+      expect(joined).toEqual({ value: 'new cart' })
+      expect(refetched).toEqual({ value: { data: 'new cart', error: null } })
+      expect(reset).toEqual({ value: undefined })
+      // No third request: the new fetch is the refetch asked for, too.
+      expect(queryFn).toHaveBeenCalledTimes(2)
+    }))
+
+    it("doesn't reject when the new fetch fails", fakeAsync(() => {
+      const error = new Error('down')
+      let fail = false
+      const { result } = mount(() => ({
+        queryKey: ['cart'],
+        queryFn: () => (fail ? throwError(() => error) : of('old cart')),
+        retry: false,
+      }))
+
+      fail = true
+
+      const reset = settled(client.resetQueries({ queryKey: ['cart'] }))
+
+      flushMicrotasks()
+
+      // The failure shows in the query, not in the promise.
+      expect(reset).toEqual({ value: undefined })
+      expect(result.error()).toBe(error)
+      expect(result.data()).toBeUndefined()
+    }))
+
+    it("loads data shown as 'static' again, since none is left to keep", () => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({
+        queryKey: ['countries'],
+        queryFn,
+        staleTime: 'static',
+      }))
+
+      resolve('old countries')
+      client.resetQueries({ queryKey: ['countries'] })
+
+      expect(result.isLoading()).toBe(true)
+      expect(queryFn).toHaveBeenCalledTimes(2)
+    })
+
+    it('leaves the query without data when cancelQueries() stops the new fetch', () => {
+      const { queryFn, resolve, inFlight } = requests<string>()
+      const { fixture, result } = mount(() => ({
+        queryKey: ['cart'],
+        queryFn,
+      }))
+
+      resolve('old cart')
+      client.resetQueries({ queryKey: ['cart'] })
+      client.cancelQueries({ queryKey: ['cart'] })
+      fixture.detectChanges()
+
+      expect(result.data()).toBeUndefined()
+      expect(result.status()).toBe('pending')
+      expect(inFlight()).toBe(0)
+      expect(queryFn).toHaveBeenCalledTimes(2)
+    })
+
+    it('turns isFetched() and isFetchedAfterMount() false until the new data lands', () => {
+      const { queryFn, resolve } = requests<string>()
+      const { result } = mount(() => ({ queryKey: ['cart'], queryFn }))
+
+      resolve('old cart')
+      client.resetQueries({ queryKey: ['cart'] })
+
+      expect(result.isFetched()).toBe(false)
+      expect(result.isFetchedAfterMount()).toBe(false)
+
+      resolve('new cart')
+
+      expect(result.isFetched()).toBe(true)
+      expect(result.isFetchedAfterMount()).toBe(true)
+    })
+
+    describe('with initialData', () => {
+      it('starts from it again, asking a function anew, and fetches', fakeAsync(() => {
+        let draft = 'empty cart'
+        const { queryFn, resolve } = requests<string>()
+        const { result } = mount(() => ({
+          queryKey: ['cart'],
+          queryFn,
+          initialData: () => draft,
+        }))
+
+        resolve('old cart')
+        draft = 'draft cart'
+        tick(1000)
+        client.resetQueries({ queryKey: ['cart'] })
+
+        expect(result.data()).toBe('draft cart')
+        expect(result.dataUpdatedAt()).toBe(Date.now())
+        expect(result.isFetching()).toBe(true)
+        expect(result.isFetched()).toBe(false)
+        expect(queryFn).toHaveBeenCalledTimes(2)
+      }))
+
+      it('starts from it again in a disabled component too, as old as initialDataUpdatedAt says', () => {
+        cache(['report'])
+
+        const queryFn = answers()
+        const { result } = mount(() => ({
+          queryKey: ['report'],
+          queryFn,
+          enabled: false,
+          initialData: 'draft report',
+          initialDataUpdatedAt: 1000,
+        }))
+
+        client.resetQueries({ queryKey: ['report'] })
+
+        expect(result.data()).toBe('draft report')
+        expect(result.dataUpdatedAt()).toBe(1000)
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      it('takes it from whichever component has one', () => {
+        cache(['report'])
+
+        const { result } = mount(() => ({
+          queryKey: ['report'],
+          queryFn: () => new Subject<string>(),
+        }))
+
+        mount(() => ({
+          queryKey: ['report'],
+          queryFn: () => new Subject<string>(),
+          initialData: 'draft report',
+        }))
+        client.resetQueries({ queryKey: ['report'] })
+
+        expect(result.data()).toBe('draft report')
+      })
+
+      // One handler picks the next todo and resets the queries, before change
+      // detection moves the component to it.
+      it("doesn't put the initialData of the next key under the key before", () => {
+        const id = signal(1)
+
+        cache(['todo', 1])
+        mount(() => ({
+          queryKey: ['todo', id()],
+          queryFn: () => new Subject<string>(),
+          initialData: `draft ${id()}`,
+        }))
+        id.set(2)
+        client.resetQueries()
+
+        expect(client.getQueryData(['todo', 1])).toBeUndefined()
+      })
+
+      it("stays at it when the component shows it as 'static'", () => {
+        cache(['countries'])
+
+        const queryFn = answers()
+        const { fixture, result } = mount(() => ({
+          queryKey: ['countries'],
+          queryFn,
+          staleTime: 'static',
+          initialData: 'built-in countries',
+        }))
+
+        client.resetQueries({ queryKey: ['countries'] })
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('built-in countries')
+        expect(queryFn).not.toHaveBeenCalled()
+      })
+
+      // A detail takes its row from the list, and the reset matches both. The
+      // row from before the reset mustn't come back, whichever of the two the
+      // cache has held longer.
+      for (const first of ['list', 'detail'] as const) {
+        it(`isn't taken from a list that is reset too (the ${first} cached first)`, () => {
+          const old: Todo = { id: 1, title: 'Old title' }
+
+          if (first === 'detail') {
+            client.setQueryData(['todos', 'detail', 1], old)
+          }
+
+          client.setQueryData(['todos', 'list'], [old])
+          client.setQueryData(['todos', 'detail', 1], old)
+
+          const { queryFn } = requests<Todo>()
+          const { result } = mount(() => ({
+            queryKey: ['todos', 'detail', 1],
+            queryFn,
+            initialData: () =>
+              client
+                .getQueryData<Todo[]>(['todos', 'list'])
+                ?.find((todo) => todo.id === 1),
+          }))
+
+          client.resetQueries({ queryKey: ['todos'] })
+
+          expect(result.data()).toBeUndefined()
+          expect(result.isLoading()).toBe(true)
+        })
+      }
+
+      it("hands what its function throws to the app's ErrorHandler, and loads the query and the others", fakeAsync(() => {
+        const handleError = spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        const error = new Error('broken draft')
+        let broken = false
+        const cart = requests<string>()
+        const shipping = requests<string>()
+        const cartHost = mount(() => ({
+          queryKey: ['checkout', 'cart'],
+          queryFn: cart.queryFn,
+          initialData: () => {
+            if (broken) throw error
+
+            return 'draft cart'
+          },
+        }))
+        const shippingHost = mount(() => ({
+          queryKey: ['checkout', 'shipping'],
+          queryFn: shipping.queryFn,
+        }))
+
+        cart.resolve('old cart')
+        shipping.resolve('old quote')
+        broken = true
+
+        const reset = settled(client.resetQueries({ queryKey: ['checkout'] }))
+
+        expect(handleError.calls.allArgs()).toEqual([[error]])
+        expect(cartHost.result.isLoading()).toBe(true)
+        expect(shippingHost.result.isLoading()).toBe(true)
+
+        cart.resolve('new cart')
+        shipping.resolve('new quote')
+        flushMicrotasks()
+
+        expect(reset).toEqual({ value: undefined })
+        expect(cartHost.result.data()).toBe('new cart')
+        expect(shippingHost.result.data()).toBe('new quote')
+      }))
+    })
+
+    // A component remembers some of what it showed before, and none of it may
+    // come back once its query is reset.
+    describe('what a component showed before', () => {
+      it("doesn't count for isFetchedAfterMount(), which turns true with the new data", () => {
+        // Both components start on data that was fetched before them.
+        cache(['cart'])
+
+        const { queryFn, resolve } = requests<string>()
+        const { results } = mountMany(2, () => ({
+          queryKey: ['cart'],
+          queryFn,
+          staleTime: Infinity,
+        }))
+        const flags = (): boolean[] =>
+          results.map((cart) => cart.isFetchedAfterMount())
+
+        client.resetQueries({ queryKey: ['cart'] })
+
+        expect(flags()).toEqual([false, false])
+
+        resolve('new cart')
+
+        expect(flags()).toEqual([true, true])
+      })
+
+      // One handler picks the next todo, fetches it and picks the first one
+      // again, before change detection: the component never leaves the first.
+      it("doesn't count for isFetchedAfterMount() after the key goes and comes back either", () => {
+        const id = signal(1)
+
+        cache(['todo', 1])
+
+        const { fixture, result } = mount(() => ({
+          queryKey: ['todo', id()],
+          queryFn: answers(),
+          staleTime: Infinity,
+        }))
+
+        client.resetQueries({ queryKey: ['todo', 1] })
+        id.set(2)
+        result.refetch()
+        id.set(1)
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('fresh')
+        expect(result.isFetchedAfterMount()).toBe(true)
+      })
+
+      // The form reads the address while it's being created, before its effects
+      // run, and the page around it resets the queries when it opens.
+      it("doesn't count for isFetchedAfterMount() when it was read before the component's effects ran", () => {
+        cache(['address'])
+
+        @Component({ template: '' })
+        class Form {
+          readonly address = injectQuery(() => ({
+            queryKey: ['address'],
+            queryFn: answers(),
+          }))
+
+          readonly hint = this.address.data()
+        }
+
+        const fixture = TestBed.createComponent(Form)
+
+        client.resetQueries({ queryKey: ['address'] })
+        fixture.detectChanges()
+
+        const { address } = fixture.componentInstance
+
+        expect(address.data()).toBe('fresh')
+        expect(address.isFetchedAfterMount()).toBe(true)
+      })
+
+      it("doesn't come back with keepPreviousData: not the page before, and not under the next one", () => {
+        const { queryFn, resolve } = requests<string>()
+        const { fixture, result, value } = mount(
+          (page) => ({
+            queryKey: ['orders', page()],
+            queryFn,
+            placeholderData: keepPreviousData,
+          }),
+          1,
+        )
+
+        resolve('orders 1')
+        value.set(2)
+        fixture.detectChanges()
+        resolve('orders 2')
+        client.resetQueries({ queryKey: ['orders'] })
+
+        expect(result.data()).toBeUndefined()
+        expect(result.isLoading()).toBe(true)
+
+        value.set(3)
+        fixture.detectChanges()
+
+        expect(result.data()).toBeUndefined()
+      })
+
+      it('goes away with keepPreviousData while the next page is still loading', () => {
+        const { queryFn, resolve } = requests<string>()
+        const { fixture, result, value } = mount(
+          (page) => ({
+            queryKey: ['orders', page()],
+            queryFn,
+            placeholderData: keepPreviousData,
+          }),
+          1,
+        )
+
+        resolve('orders 1')
+        value.set(2)
+        fixture.detectChanges()
+
+        expect(result.data()).toBe('orders 1')
+
+        client.resetQueries({ queryKey: ['orders'] })
+
+        expect(result.data()).toBeUndefined()
+        expect(result.isLoading()).toBe(true)
+      })
+
+      it('is gone by the time a subscriber of queryEvents hears of the reset', () => {
+        const { queryFn, resolve } = requests<string>()
+        const { fixture, result, value } = mount(
+          (page) => ({
+            queryKey: ['orders', page()],
+            queryFn,
+            placeholderData: keepPreviousData,
+          }),
+          1,
+        )
+
+        resolve('orders 1')
+        value.set(2)
+        fixture.detectChanges()
+        resolve('orders 2')
+
+        const shown: unknown[] = []
+
+        client.queryEvents.subscribe((event) => {
+          if (event.type === 'updated' && event.action.type === 'reset') {
+            shown.push(result.data())
+          }
+        })
+        client.resetQueries({ queryKey: ['orders', 2] })
+
+        expect(shown).toEqual([undefined])
+      })
+
+      it("doesn't come back from select, even when it throws for the placeholder", () => {
+        client.setQueryData(['user'], { name: 'Ann' })
+
+        const { result } = mount<
+          { name: string | null },
+          Error,
+          number,
+          string
+        >(() => ({
+          queryKey: ['user'],
+          queryFn: () => new Subject<{ name: string | null }>(),
+          enabled: false,
+          placeholderData: { name: null },
+          select: ({ name }) => {
+            if (name === null) throw new Error('no name yet')
+
+            return name
+          },
+        }))
+
+        expect(result.data()).toBe('Ann')
+
+        client.resetQueries({ queryKey: ['user'] })
+
+        expect(result.error()).toEqual(new Error('no name yet'))
+        expect(result.data()).toBeUndefined()
+      })
+
+      // One handler switches the account, resets the queries and reads the
+      // name, before change detection moves the component to the new account.
+      it("doesn't come back from select once the key has moved on", () => {
+        const account = signal(1)
+
+        client.setQueryData(['profile', 1], { name: 'Ann' })
+
+        const { result } = mount<{ name: string }, Error, number, string>(
+          () => ({
+            queryKey: ['profile', account()],
+            queryFn: () => new Subject<{ name: string }>(),
+            select: ({ name }) => name,
+          }),
+        )
+
+        expect(result.data()).toBe('Ann')
+
+        account.set(2)
+        client.resetQueries()
+
+        expect(result.data()).toBeUndefined()
+      })
+    })
+
+    describe('a query that depends on another one', () => {
+      // The projects are first in the cache, so the reset reaches them while
+      // the user they depend on is still there.
+      it('waits for the other one, even when the cache has held the dependent one longer', fakeAsync(() => {
+        const user = requests<{ id: number }>()
+        const projects = answers()
+
+        client.setQueryData(['projects', 7], 'cached')
+        client.setQueryData(['user'], { id: 7 })
+
+        @Component({ template: '' })
+        class Host {
+          readonly user = injectQuery(() => ({
+            queryKey: ['user'],
+            queryFn: user.queryFn,
+            staleTime: Infinity,
+          }))
+
+          readonly projects = injectQuery(() => ({
+            queryKey: ['projects', this.user.data()?.id],
+            queryFn: projects,
+            enabled: this.user.data() !== undefined,
+            staleTime: Infinity,
+          }))
+        }
+
+        const fixture = TestBed.createComponent(Host)
+
+        fixture.detectChanges()
+
+        const reset = settled(client.resetQueries())
+
+        fixture.detectChanges()
+
+        expect(projects).not.toHaveBeenCalled()
+
+        user.resolve({ id: 7 })
+        flushMicrotasks()
+
+        // The promise of the reset waits for the user only.
+        expect(reset).toEqual({ value: undefined })
+        expect(projects).not.toHaveBeenCalled()
+
+        fixture.detectChanges()
+
+        expect(projects).toHaveBeenCalledTimes(1)
+        expect(fixture.componentInstance.projects.data()).toBe('fresh')
+      }))
+
+      it('is fetched at once when the other one has its initialData back, even when the cache has held the dependent one longer', () => {
+        const projects = answers()
+
+        client.setQueryData(['projects', 7], 'cached')
+
+        @Component({ template: '' })
+        class Host {
+          readonly user = injectQuery(() => ({
+            queryKey: ['user'],
+            queryFn: () => new Subject<{ id: number }>(),
+            initialData: { id: 7 },
+            staleTime: Infinity,
+          }))
+
+          readonly projects = injectQuery(() => ({
+            queryKey: ['projects', this.user.data()?.id],
+            queryFn: projects,
+            enabled: this.user.data() !== undefined,
+            staleTime: Infinity,
+          }))
+        }
+
+        const fixture = TestBed.createComponent(Host)
+
+        fixture.detectChanges()
+
+        expect(projects).not.toHaveBeenCalled()
+
+        client.resetQueries()
+
+        expect(projects).toHaveBeenCalledTimes(1)
+        expect(fixture.componentInstance.projects.data()).toBe('fresh')
+      })
+
+      // The user is there before the page shows, as a route resolver leaves
+      // it, so the options of the projects read `data()!`. The reset takes the
+      // user away, and they throw until it's back.
+      it('loads again though its options throw until the other one is back', () => {
+        const user = requests<{ id: number }>()
+        const projects = answers()
+
+        client.setQueryData(['user'], { id: 7 })
+
+        @Component({ template: '' })
+        class Host {
+          readonly user = injectQuery(() => ({
+            queryKey: ['user'],
+            queryFn: user.queryFn,
+            staleTime: Infinity,
+          }))
+
+          readonly projects = injectQuery(() => ({
+            queryKey: ['projects', this.user.data()!.id],
+            queryFn: projects,
+            staleTime: Infinity,
+          }))
+        }
+
+        const fixture = TestBed.createComponent(Host)
+
+        fixture.detectChanges()
+        client.resetQueries()
+
+        expect(() => fixture.detectChanges()).toThrowError(TypeError)
+
+        user.resolve({ id: 7 })
+        fixture.detectChanges()
+
+        expect(projects).toHaveBeenCalledTimes(2)
+        expect(fixture.componentInstance.projects.data()).toBe('fresh')
+      })
+
+      // The projects ask the client for the user themselves, right after the
+      // reset, and a component shows that user too.
+      it('shares the fetch of the other one when its queryFn asks for that', fakeAsync(() => {
+        let users = 0
+        const user = {
+          queryKey: ['user'],
+          queryFn: () => {
+            users++
+
+            return Promise.resolve({ id: 7 })
+          },
+          staleTime: Infinity,
+        }
+        const projects = mount(() => ({
+          queryKey: ['projects'],
+          queryFn: async () => `projects of ${(await client.query(user)).id}`,
+          staleTime: Infinity,
+        }))
+
+        flushMicrotasks()
+
+        const profile = mount(() => user)
+
+        client.resetQueries()
+        flushMicrotasks()
+
+        expect(projects.result.data()).toBe('projects of 7')
+        expect(profile.result.data()).toEqual({ id: 7 })
+        // Once before the reset, and once after it.
+        expect(users).toBe(2)
+      }))
+
+      it('loads again though the other one is back before change detection', fakeAsync(() => {
+        const projects = answers()
+
+        @Component({ template: '' })
+        class Host {
+          readonly user = injectQuery(() => ({
+            queryKey: ['user'],
+            queryFn: () => Promise.resolve({ id: 7 }),
+            staleTime: Infinity,
+          }))
+
+          readonly projects = injectQuery(() => ({
+            queryKey: ['projects', this.user.data()?.id],
+            queryFn: projects,
+            enabled: this.user.data() !== undefined,
+            staleTime: Infinity,
+          }))
+        }
+
+        const fixture = TestBed.createComponent(Host)
+
+        fixture.detectChanges()
+        flushMicrotasks()
+        fixture.detectChanges()
+        client.resetQueries()
+        flushMicrotasks()
+        fixture.detectChanges()
+
+        expect(projects).toHaveBeenCalledTimes(2)
+        expect(fixture.componentInstance.projects.data()).toBe('fresh')
+      }))
+
+      // Nothing is fetched after the first reset, since the data written then
+      // is fresh.
+      it('loads again after a second reset when the first one fetched nothing', fakeAsync(() => {
+        const projects = answers()
+
+        client.setQueryData(['user'], { id: 7 })
+
+        @Component({ template: '' })
+        class Host {
+          readonly user = injectQuery(() => ({
+            queryKey: ['user'],
+            queryFn: () => Promise.resolve({ id: 7 }),
+            staleTime: Infinity,
+          }))
+
+          readonly projects = injectQuery(() => ({
+            queryKey: ['projects'],
+            queryFn: projects,
+            enabled: this.user.data() !== undefined,
+            staleTime: Infinity,
+          }))
+        }
+
+        const fixture = TestBed.createComponent(Host)
+
+        fixture.detectChanges()
+        client.resetQueries()
+        client.setQueryData(['projects'], 'written')
+        flushMicrotasks()
+        fixture.detectChanges()
+
+        expect(projects).toHaveBeenCalledTimes(1)
+
+        client.resetQueries()
+        flushMicrotasks()
+        fixture.detectChanges()
+
+        expect(projects).toHaveBeenCalledTimes(2)
+      }))
+    })
+  })
+
   // A query that failed before it had any data reads like a first load while
   // it's tried again: 'pending', loading, no error. One that has data keeps
   // it, and its error, while it refetches.

@@ -40,6 +40,7 @@ Prefix matching is the same rule keys are hashed by, so property order inside an
 | `invalidateQueries(filters?)`      | mark stale, refetch if observed |
 | `cancelQueries(filters?)`          | cancel in-flight fetches        |
 | `removeQueries(filters?)`          | drop from the cache             |
+| `resetQueries(filters?)`           | start over, refetch if observed |
 | `getQueriesData(filters)`          | read their data                 |
 | `setQueriesData(filters, updater)` | write their data                |
 | `injectIsFetching(filters?)`       | count how many are fetching     |

@@ -18,7 +18,7 @@ Crucially, **`initialData` is written into the cache**. It's not a temporary pla
 
 ## A value or a function
 
-If computing the data is expensive, pass a function. It's only called when the query has no data to show — a new query, or one whose fetch failed before it got any. A query that already has data in the cache won't call it at all:
+If computing the data is expensive, pass a function. It's only called when the query has no data to show — a new query, one that was reset, or one whose fetch failed before it got any. A query that already has data in the cache won't call it at all:
 
 ```ts
 initialData: () => JSON.parse(localStorage.getItem('todos') ?? '[]') as Todo[]

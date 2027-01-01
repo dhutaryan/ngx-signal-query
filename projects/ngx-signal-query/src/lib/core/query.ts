@@ -41,12 +41,13 @@ import type {
 /**
  * The handle a QueryObserver registers with a query (Query#addObserver):
  * the query keeps these as its observers. When the query fetches for them
- * without being asked by them, for invalidateQueries() or refetchQueries(),
- * on window focus or on reconnect, for a queued refetch, or for each request
- * after a fetch's first, it asks them how to fetch it (see fetchOptions and
- * refetchOptions). It also asks them how data written into it by hand
- * merges (see structuralSharing), and whether they show its data as
- * 'static' (see Query#isStatic).
+ * without being asked by them, for invalidateQueries(), refetchQueries() or
+ * resetQueries(), on window focus or on reconnect, for a queued refetch, or
+ * for each request after a fetch's first, it asks them how to fetch it (see
+ * fetchOptions and refetchOptions). It also asks them how data written into
+ * it by hand merges (see structuralSharing), and whether they show its data
+ * as 'static' (see Query#isStatic). When it's reset, it tells them so (see
+ * onReset), and asks them for their initialData (see Query#seed).
  *
  * @internal
  */
@@ -56,11 +57,12 @@ export type QuerySubscriber<
   TQueryFnData = TData,
 > = {
   /**
-   * How this observer would fetch the query right now, and when it wants it
-   * refetched, read from its live options; `null` while it doesn't want the
-   * query fetched: it is disabled, its options throw, its key has already
-   * moved on to another query, or it is unlisted (see createQueryObserver),
-   * like an injectQueries query whose key has left the list.
+   * How this observer would fetch the query right now, when it wants the query
+   * refetched, and the initialData that it gives the query, read from its live
+   * options; `null` while it doesn't want the query fetched: it is disabled,
+   * its options throw, its key has already moved on to another query, or it is
+   * unlisted (see createQueryObserver), like an injectQueries query whose key
+   * has left the list.
    */
   fetchOptions():
     | (FetchArgs<TData, TError, TQueryFnData> &
@@ -72,6 +74,8 @@ export type QuerySubscriber<
           | 'staleTime'
           | 'refetchOnWindowFocus'
           | 'refetchOnReconnect'
+          | 'initialData'
+          | 'initialDataUpdatedAt'
         >)
     | null
 
@@ -109,6 +113,12 @@ export type QuerySubscriber<
    * options throw, or while it is unlisted.
    */
   structuralSharing(): StructuralSharingValue<TData> | undefined
+
+  /**
+   * Tells this observer that the query was reset, so that nothing it keeps
+   * from before, such as data for a placeholder, comes back on screen.
+   */
+  onReset(): void
 }
 
 /**
@@ -198,6 +208,29 @@ type InternalQueryState<TData, TError = DefaultError> = {
   dataUpdateCount: number
   errorUpdateCount: number
   errorUpdatedAt: number
+  /** See Query#lastLanding. */
+  lastLanding: object | null
+}
+
+/**
+ * The state of a new query, and of one that was just reset (see Query#reset).
+ */
+function newQueryState<TData, TError>(): InternalQueryState<TData, TError> {
+  return {
+    data: undefined,
+    status: 'pending',
+    error: null,
+    isFetching: false,
+    isInvalidated: false,
+    failureCount: 0,
+    failureReason: null,
+    updatedAt: 0,
+    fetchDirection: null,
+    dataUpdateCount: 0,
+    errorUpdateCount: 0,
+    errorUpdatedAt: 0,
+    lastLanding: null,
+  }
 }
 
 /**
@@ -239,23 +272,6 @@ type QueryChange = Extract<
   QueryCacheNotifyEvent,
   { type: 'updated' }
 >['action']['type']
-
-/**
- * How many times something has landed in the query: a fetch, with data or
- * with an error, or a write that puts data in it by hand. Observers tell from
- * it whether the query was fetched at all, and whether it was fetched since
- * they started showing it.
- *
- * @internal
- */
-export function fetchedCount(
-  state: Pick<
-    QueryState<unknown, unknown>,
-    'dataUpdateCount' | 'errorUpdateCount'
-  >,
-): number {
-  return state.dataUpdateCount + state.errorUpdateCount
-}
 
 /**
  * How a fetch gets the data the query stores from its query function. Called
@@ -317,8 +333,8 @@ export function fetchArgsOf<TData, TError, TQueryFnData = TData>(
 
 /**
  * Seeds a query that has no data yet with the initialData its options give,
- * so it shows as 'success' at once: a new query ('pending'), or one whose
- * fetch failed before it had any data ('error'). Without a time from
+ * so it shows as 'success' at once: a new or reset query ('pending'), or one
+ * whose fetch failed before it had any data ('error'). Without a time from
  * initialDataUpdatedAt, the seed counts as fetched right now, so staleTime
  * applies to it like it does to any other data: a staleTime of 0 still means
  * "stale at once". An initialData function that gives undefined has nothing
@@ -482,29 +498,18 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
     queryStateOf(this.#state()),
   )
 
-  readonly #state = signal<InternalQueryState<TData, TError>>({
-    data: undefined,
-    status: 'pending',
-    error: null,
-    isFetching: false,
-    isInvalidated: false,
-    failureCount: 0,
-    failureReason: null,
-    updatedAt: 0,
-    fetchDirection: null,
-    dataUpdateCount: 0,
-    errorUpdateCount: 0,
-    errorUpdatedAt: 0,
-  })
+  readonly #state = signal<InternalQueryState<TData, TError>>(newQueryState())
 
   /** The fetch in flight; null while nothing is. */
   #inFlight: InFlightFetch<TData, TError, TQueryFnData> | null = null
+  /** See isReset(). */
+  readonly #isReset = signal(false)
   /** The structuralSharing of the fetch whose response the query holds. */
   #fetchedStructuralSharing: StructuralSharingValue<TData> | undefined
   /**
    * The meta of the latest fetch's options, which the query's snapshots carry
    * (see snapshot): undefined until its first fetch. A caller that joins a
-   * fetch doesn't change it.
+   * fetch doesn't change it, and neither does a reset, whose event carries it.
    */
   #meta: QueryMeta | undefined
   readonly #observers = new Set<QuerySubscriber<TData, TError, TQueryFnData>>()
@@ -546,6 +551,25 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
 
   get observerCount(): number {
     return this.#observers.size
+  }
+
+  /**
+   * Whether the query was reset, and no fetch of it has started since. It
+   * reads a signal: an effect that asks runs again when that changes.
+   */
+  isReset(): boolean {
+    return this.#isReset()
+  }
+
+  /**
+   * Stands for what landed in the query last: a fetch, with data or with an
+   * error, or a write that puts data in it by hand. Each has an object of its
+   * own, and it's null while nothing has landed since the query was new or
+   * reset. So an observer tells from it whether the query was fetched at all,
+   * and whether it was fetched since the observer turned to it.
+   */
+  lastLanding(): object | null {
+    return this.#state().lastLanding
   }
 
   /**
@@ -677,7 +701,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
    * Returns a promise of the data as the query stores it, which every caller
    * that joins the fetch shares. A fetch that replaces this one settles it
    * with its own outcome; one stopped with nothing in its place settles it as
-   * cancel() or destroy() says. Nobody has to wait for it.
+   * cancel(), reset() or destroy() says. Nobody has to wait for it.
    *
    * `by` is who asks: the component the fetch is made for, or, by default,
    * 'client', a QueryClient call such as query().
@@ -754,6 +778,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
     }
 
     this.#inFlight = inFlight
+    this.#isReset.set(false)
     this.#meta = meta
     // Only now that this fetch holds its task: the app mustn't count as
     // stable in between.
@@ -881,6 +906,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
             // Earlier failures stay counted, with the time of the last one.
             errorUpdateCount: this.#state().errorUpdateCount,
             errorUpdatedAt: this.#state().errorUpdatedAt,
+            lastLanding: {},
           })
 
           // Taken before the cache's subscribers hear of the fetch: whatever
@@ -912,6 +938,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
             ...countFailure(state, err),
             errorUpdateCount: state.errorUpdateCount + 1,
             errorUpdatedAt: Date.now(),
+            lastLanding: {},
           }))
 
           // As on success: taken before the subscribers hear of the failure.
@@ -937,7 +964,8 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
 
   /**
    * Refetches the query with `args` on behalf of `by`, which is one of:
-   * - the first component that wants the query fetched, for an invalidation;
+   * - the first component that wants the query fetched, for
+   *   invalidateQueries(), refetchQueries() or resetQueries();
    * - a component itself, by its refetch() (byHand);
    * - 'client', for fetchQuery() with cancelRefetch.
    * The fetch in flight may predate the reason. With data, it is replaced.
@@ -1016,6 +1044,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
       // fetch's, and a write doesn't end a fetch, which may still be retrying.
       updatedAt,
       dataUpdateCount: seed ? state.dataUpdateCount : state.dataUpdateCount + 1,
+      lastLanding: seed ? state.lastLanding : {},
     }))
 
     // A write made during a fetch is what stopping the fetch goes back to.
@@ -1050,9 +1079,15 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
       | 'errorUpdatedAt'
     >,
   ): void {
+    const landed = counts.dataUpdateCount + counts.errorUpdateCount > 0
+
     // The counts first, so the write's `updated` event carries them. As a
     // seed, the write itself adds nothing to the counts taken over.
-    this.#state.update((state) => ({ ...state, ...counts }))
+    this.#state.update((state) => ({
+      ...state,
+      ...counts,
+      lastLanding: landed ? {} : null,
+    }))
     this.setData(data, { updatedAt: dataUpdatedAt, seed: true })
   }
 
@@ -1109,20 +1144,70 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
    */
   cancel(): void {
     const { data } = this.#state()
-    const fetching = this.#inFlight !== null
-
-    this.#stop((outcome) =>
-      data === undefined
-        ? outcome.reject(new CancelledError())
-        : outcome.resolve(data),
-    )
+    const waiting = this.#stop()
 
     // Only a fetch that stops changes the query and can leave it unused:
     // cancelling none reports nothing, and mustn't put off its gc.
-    if (!fetching) return
+    if (!waiting) return
+
+    if (data === undefined) waiting.reject(new CancelledError())
+    else waiting.resolve(data)
 
     this.#emitUpdated('cancel')
     this.#scheduleGc()
+  }
+
+  /**
+   * Puts the query back to how a new one starts, and stops the fetch in
+   * flight. A destroyed query stays as it is: a component that still shows it
+   * keeps what it shows.
+   *
+   * Returns a function for the client to call once every query that it resets
+   * has been reset and seeded (see QueryClient.resetQueries). The function
+   * refetches the query if a component shows it (see refetchIfActive), and
+   * returns the refetch's promise, or undefined if there's none. Whoever
+   * waited for the fetch that was stopped gets the refetch's outcome, or a
+   * CancelledError without one, as in TanStack.
+   */
+  reset(): () => Promise<TData> | undefined {
+    if (this.#destroyed) return () => undefined
+
+    const waiting = this.#stop()
+
+    this.#state.set(newQueryState())
+    this.#isReset.set(true)
+    this.#fetchedStructuralSharing = undefined
+    this.#observers.forEach((observer) => observer.onReset())
+    this.#emitUpdated('reset')
+
+    // Like in cancel(): with no fetch to stop, its gc isn't put off.
+    if (waiting) this.#scheduleGc()
+
+    return () => {
+      // A fetch in flight by now started after the reset, so it does for the
+      // refetch: the queryFn of another query may have asked for it, say.
+      const refetched =
+        this.#inFlight?.outcome.promise ?? this.refetchIfActive()
+
+      if (refetched) waiting?.resolve(refetched)
+      else waiting?.reject(new CancelledError())
+
+      return refetched
+    }
+  }
+
+  /**
+   * Seeds the query after a reset with the initialData of a component that
+   * shows it, read from its live options: the first component that has any,
+   * enabled or not. Does nothing while the query holds data. What an
+   * initialData function throws, this throws.
+   */
+  seed(): void {
+    for (const observer of this.#observers) {
+      const options = observer.refetchOptions()
+
+      if (options) applyInitialData(this, options)
+    }
   }
 
   /**
@@ -1131,7 +1216,7 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
    */
   destroy(): void {
     this.#destroyed = true
-    this.#stop((outcome) => outcome.reject(new CancelledError()))
+    this.#stop()?.reject(new CancelledError())
     this.#clearGcTimer()
   }
 
@@ -1158,11 +1243,11 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
 
   /**
    * Whether the query holds data that a component shows as 'static', enabled
-   * or not, like TanStack's isStatic: then neither invalidateQueries() nor
-   * refetchQueries() refetches it. A staleTime function that throws counts
-   * as 'static', the way a throwing `enabled` counts as false: the query
-   * isn't refetched, and the call goes on to the next queries rather than
-   * throwing.
+   * or not, like TanStack's isStatic: then invalidateQueries(),
+   * refetchQueries() and resetQueries() don't refetch it. A staleTime function
+   * that throws counts as 'static', the way a throwing `enabled` counts as
+   * false: the query isn't refetched, and the call goes on to the next queries
+   * rather than throwing.
    */
   #isStatic(): boolean {
     if (this.#state().data === undefined) return false
@@ -1183,17 +1268,17 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
   }
 
   /**
-   * Stops the fetch in flight, if any, and settles its promise with settle.
-   * A refetch queued after it is dropped: whoever asked for it gets the same.
+   * Stops the fetch in flight, if any, and returns its outcome, which the
+   * caller settles. A refetch queued after it is dropped: whoever asked for it
+   * gets the same.
    */
-  #stop(settle: (outcome: Deferred<TData>) => void): void {
+  #stop(): Deferred<TData> | undefined {
     const inFlight = this.#inFlight
 
     if (!inFlight) return
 
     inFlight.subscription.unsubscribe()
     this.#inFlight = null
-    settle(inFlight.outcome)
     inFlight.queuedRefetch?.outcome.resolve(inFlight.outcome.promise)
 
     const { before } = inFlight
@@ -1214,6 +1299,8 @@ export class Query<TData, TError = DefaultError, TQueryFnData = TData> {
       isFetching: false,
     }))
     inFlight.removeTask()
+
+    return inFlight.outcome
   }
 
   /**

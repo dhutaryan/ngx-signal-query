@@ -1502,6 +1502,135 @@ describe('injectQueries', () => {
     })
   })
 
+  describe('resetQueries', () => {
+    it('loads each query of the list again once, also one that it lists twice', () => {
+      const sent: number[] = []
+      let version = 1
+      const { fixture, results } = mount<string>(() => ({
+        queries: [1, 2, 2].map((id) => ({
+          queryKey: ['todo', id],
+          queryFn: () => {
+            sent.push(id)
+
+            return of(`todo ${id} v${version}`)
+          },
+          staleTime: Infinity,
+        })),
+      }))
+
+      expect(sent).toEqual([1, 2])
+
+      version = 2
+      void client.resetQueries({ queryKey: ['todo'] })
+      fixture.detectChanges()
+
+      expect(sent).toEqual([1, 2, 1, 2])
+      expect(results().map((todo) => todo.data())).toEqual([
+        'todo 1 v2',
+        'todo 2 v2',
+        'todo 2 v2',
+      ])
+      expect(results().map((todo) => todo.isFetchedAfterMount())).toEqual([
+        true,
+        true,
+        true,
+      ])
+    })
+
+    // The list is made of the user's data, which the reset takes away. Here
+    // it's back before change detection, so the component sees the same list as
+    // before.
+    it('loads the queries of a list again when the query that the list is made of is reset too', fakeAsync(() => {
+      const sent: number[] = []
+
+      @Component({ template: '' })
+      class Host {
+        readonly user = injectQuery(() => ({
+          queryKey: ['user'],
+          queryFn: () => Promise.resolve({ todoIds: [1, 2] }),
+          staleTime: Infinity,
+        }))
+
+        readonly todos = injectQueries(() => ({
+          queries: (this.user.data()?.todoIds ?? []).map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => {
+              sent.push(id)
+
+              return of(`todo ${id}`)
+            },
+            staleTime: Infinity,
+          })),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(Host)
+
+      fixture.detectChanges()
+      flushMicrotasks()
+      fixture.detectChanges()
+
+      expect(sent).toEqual([1, 2])
+
+      void client.resetQueries()
+      flushMicrotasks()
+      fixture.detectChanges()
+
+      const { todos } = fixture.componentInstance
+
+      expect(sent).toEqual([1, 2, 1, 2])
+      expect(todos().map((todo) => todo.data())).toEqual(['todo 1', 'todo 2'])
+    }))
+
+    // The user is there before the page shows, as a route resolver leaves it,
+    // so the options read `data()!`. The reset takes the user away, and they
+    // throw until it's back, while change detection runs for other reasons.
+    it('loads the queries of a list again, though its options throw until the query that they read is back', () => {
+      const user = new Subject<{ todoIds: number[] }>()
+      const sent: number[] = []
+
+      client.setQueryData(['user'], { todoIds: [1, 2] })
+
+      @Component({ template: '' })
+      class Host {
+        readonly user = injectQuery(() => ({
+          queryKey: ['user'],
+          queryFn: () => user,
+          staleTime: Infinity,
+        }))
+
+        readonly todos = injectQueries(() => ({
+          queries: this.user.data()!.todoIds.map((id) => ({
+            queryKey: ['todo', id],
+            queryFn: () => {
+              sent.push(id)
+
+              return of(`todo ${id}`)
+            },
+            staleTime: Infinity,
+          })),
+        }))
+      }
+
+      const fixture = TestBed.createComponent(Host)
+
+      fixture.detectChanges()
+      void client.resetQueries()
+
+      for (let i = 0; i < 3; i++) {
+        expect(() => fixture.detectChanges()).toThrowError(TypeError)
+      }
+
+      user.next({ todoIds: [1, 2] })
+      fixture.detectChanges()
+
+      const { todos } = fixture.componentInstance
+
+      expect(sent).toEqual([1, 2, 1, 2])
+      expect(todos().map((todo) => todo.data())).toEqual(['todo 1', 'todo 2'])
+    })
+  })
+
   // optionsFn may read what a component only has once it's rendered: its
   // inputs, and fields declared after the call. So it must not run while the
   // host is being constructed.
