@@ -35,7 +35,9 @@ import type {
  *   `setQueryData()` or `initialData`; `'error'` the fetch failed for good;
  *   `'invalidate'` the query was marked stale; `'cancel'` a fetch was
  *   stopped with nothing in its place, such as by `cancelQueries()`, and
- *   the query stays in the cache;
+ *   the query stays in the cache; `'reset'` `resetQueries()` put the query
+ *   back to how a new one starts, and stopped its fetch, if one was in
+ *   flight;
  * - `observerAdded` and `observerRemoved`: a component started or stopped
  *   showing the query.
  */
@@ -57,6 +59,7 @@ export type QueryCacheNotifyEvent =
           | 'error'
           | 'invalidate'
           | 'cancel'
+          | 'reset'
       }
     }
   | { readonly type: 'observerAdded'; readonly query: QuerySnapshot }

@@ -41,9 +41,9 @@ export type QueryCacheConfig = {
  * them.
  *
  * A fetch that stops before it ends calls none: one that's cancelled or
- * replaced, one whose query is removed, and one stopped once no component
- * shows the query any more (see `queryFn` in {@link QueryOptions}). Neither
- * does data that `setQueryData()` or `initialData` writes.
+ * replaced, one whose query is removed or reset, and one stopped once no
+ * component shows the query any more (see `queryFn` in {@link QueryOptions}).
+ * Neither does data that `setQueryData()` or `initialData` writes.
  *
  * They run in the injection context of the injector that provides the
  * client, so they can call `inject()` before their first `await`; once the

@@ -64,7 +64,7 @@ withQueryCache({
 
 ### What doesn't call them
 
-A fetch that stops before it ends calls none: one that's cancelled or replaced, one whose query is removed, and one stopped once no component shows the query any more. Neither does data that no fetch brings: what `setQueryData()` writes, what `initialData` seeds, and what [`withHydration()`](/server-rendering) brings over from the server.
+A fetch that stops before it ends calls none: one that's cancelled or replaced, one whose query is removed or reset, and one stopped once no component shows the query any more. Neither does data that no fetch brings: what `setQueryData()` writes, what `initialData` seeds, and what [`withHydration()`](/server-rendering) brings over from the server.
 
 ## Every mutation
 
@@ -209,7 +209,7 @@ Each event has a `type`, and holds the query or the run as the change left it: i
 | --- | --- | --- |
 | `added` | The cache gets a query for a key it didn't hold, or a run that `mutate()` makes. |  |
 | `removed` | The cache drops it. | `reason`: `'gc'` once nothing has used it for its `gcTime` (a run, once it's done and no component shows it), `'removeQueries'` or `'clear'`. |
-| `updated` | Its state changes. | `action.type`: for a query `'fetch'`, `'failed'` for each failed attempt, `'success'` for data from a fetch or a write, `'error'`, `'invalidate'` or `'cancel'`; for a run `'pending'`, `'failed'`, `'success'` or `'error'`. |
+| `updated` | Its state changes. | `action.type`: for a query `'fetch'`, `'failed'` for each failed attempt, `'success'` for data from a fetch or a write, `'error'`, `'invalidate'`, `'cancel'` or `'reset'`; for a run `'pending'`, `'failed'`, `'success'` or `'error'`. |
 | `observerAdded`, `observerRemoved` | A component starts or stops showing it. |  |
 
 A subscriber hears of each change as it happens, before the call that made it returns, and outside any reactive context: what it reads doesn't become a dependency of an effect or a `computed`. It may call the client back, to put a default back when a query goes, say. An error it throws doesn't undo the change, and the other subscribers still hear of it. Unlike a mutation's callbacks, nothing waits for a subscriber.

@@ -393,6 +393,77 @@ describe('injectInfiniteQuery', () => {
     }))
   })
 
+  describe('resetQueries()', () => {
+    it('starts the list over from its first page', () => {
+      const api = server()
+      const { result } = mount(() => listOptions(api))
+
+      result.fetchNextPage()
+      result.fetchNextPage()
+
+      expect(result.data()).toEqual(threePages(api))
+
+      api.version = 1
+      api.hold.add(0)
+      client.resetQueries({ queryKey: ['list'] })
+
+      expect(result.data()).toBeUndefined()
+      expect(result.hasNextPage()).toBe(false)
+      expect(result.isLoading()).toBe(true)
+
+      api.answer(0)
+
+      expect(api.sent).toEqual([0, 2, 4, 0])
+      expect(result.data()).toEqual({ pages: [api.page(0)], pageParams: [0] })
+    })
+
+    it('stops a next page on its way, and its fetchNextPage() resolves with the list started over', fakeAsync(() => {
+      const api = server()
+      const { result } = mount(() => listOptions(api))
+
+      api.hold.add(2)
+
+      const next = settled(result.fetchNextPage())
+      const page = api.waiting.get(2)!
+
+      api.hold.add(0)
+      client.resetQueries({ queryKey: ['list'] })
+      flushMicrotasks()
+
+      expect(page.observed).toBe(false)
+      expect(result.isFetchingNextPage()).toBe(false)
+      expect(next).toEqual({})
+
+      api.answer(0)
+      flushMicrotasks()
+
+      expect(next.value?.data?.pageParams).toEqual([0])
+    }))
+
+    it('puts the list back to the pages of its initialData, and fetches those again', () => {
+      const api = server()
+      const seeded = threePages(api)
+      const { result } = mount(() =>
+        listOptions(api, { initialData: seeded, staleTime: Infinity }),
+      )
+
+      result.fetchNextPage()
+
+      expect(result.data()?.pageParams).toEqual([0, 2, 4, 6])
+
+      api.version = 1
+      api.hold.add(0)
+      client.resetQueries({ queryKey: ['list'] })
+
+      expect(result.data()).toEqual(seeded)
+
+      api.answer(0)
+
+      expect(api.sent).toEqual([6, 0, 2, 4])
+      expect(result.data()).toEqual(threePages(api))
+    })
+  })
+
   describe('once the component showing it goes', () => {
     // As for a query: the request runs on, and what it brings is kept for
     // whoever comes back.

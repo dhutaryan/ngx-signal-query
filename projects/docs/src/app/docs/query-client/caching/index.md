@@ -35,7 +35,7 @@ queryOptions({
 
 The default is **`0`** — data is stale the instant it arrives. That's why, out of the box, a query refetches every time a new component mounts it, or the user comes back to the tab: it's never considered fresh. Turn that off by raising `staleTime`.
 
-At the other end, **`Infinity`** means never stale: mounting, switching keys, refocusing the tab and reconnecting never refetch it. It refetches only when asked to: by `invalidateQueries()`, `refetch()`, `refetchQueries()`, polling, or `refetchOnMount`, `refetchOnWindowFocus` or `refetchOnReconnect` set to `'always'`.
+At the other end, **`Infinity`** means never stale: mounting, switching keys, refocusing the tab and reconnecting never refetch it. It refetches only when asked to: by `invalidateQueries()`, `refetch()`, `refetchQueries()`, `resetQueries()`, polling, or `refetchOnMount`, `refetchOnWindowFocus` or `refetchOnReconnect` set to `'always'`.
 
 **`'static'`** goes further, for data that doesn't change while the app runs, such as a list of countries. Once the query has data, nothing refetches it on its own: not mounting, switching keys, refocusing or reconnecting, `'always'` included, nor `invalidateQueries()` or `refetchQueries()`, and a refetch of it that failed isn't tried again. An invalidation still marks it. `refetch()` and polling still fetch it, and a query with no data yet loads like any other.
 

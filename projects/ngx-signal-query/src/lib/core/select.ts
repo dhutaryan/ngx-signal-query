@@ -34,7 +34,9 @@ type Selection<TSelected, TError> = {
  * The select layer of an observer: runs the component's select on the data
  * that `resolved` holds, a placeholder included. `resultState` is what the
  * component shows then, and `resultError` the error: what select threw, or the
- * query's own. Without a select, `resultState` is `resolved`.
+ * query's own. Without a select, `resultState` is `resolved`. Once
+ * `forgetSelection` is called, for a reset of the query, a select that throws
+ * no longer shows the last value that it gave.
  *
  * Purely presentational: the query keeps the data itself, and a select that
  * throws is an error of this component alone.
@@ -59,6 +61,7 @@ export function applySelect<TData, TError, TQueryFnData, TSelected>(
   resultError: Signal<
     Pick<QueryState<TData, TError>, 'error' | 'errorUpdatedAt'>
   >
+  forgetSelection: () => void
 } {
   // The function and the data it runs on, each memoized on its own: neither
   // other options nor an update of the query's state that leaves the data
@@ -104,13 +107,14 @@ export function applySelect<TData, TError, TQueryFnData, TSelected>(
   )
 
   // The query whose data the last value of select was shown for, unset for a
-  // placeholder. Noted as the value is shown, not as select runs: it doesn't
-  // run again when the next query shows the same data, as with
-  // keepPreviousData.
+  // placeholder and once the query is reset. Noted as the value is shown, not
+  // as select runs: it doesn't run again when the next query shows the same
+  // data, as with keepPreviousData.
   let shownFor: unknown
 
   // While the options are ahead of the query, this keeps what was shown: the
-  // next key's select mustn't run on the data of the key before.
+  // next key's select mustn't run on the data of the key before. Without data
+  // there, such as after a reset, there's nothing to run it on, nor to keep.
   const resultState = linkedSignal<
     ResultState<TData | TSelected, TError> | undefined,
     ResultState<TData | TSelected, TError>
@@ -119,7 +123,7 @@ export function applySelect<TData, TError, TQueryFnData, TSelected>(
       const now = resolved()
 
       if (!select()) return now
-      if (!inStep()) return undefined
+      if (!inStep()) return now.data === undefined ? now : undefined
 
       const selected = selection()
 
@@ -164,5 +168,11 @@ export function applySelect<TData, TError, TQueryFnData, TSelected>(
     }
   })
 
-  return { resultState, resultError }
+  return {
+    resultState,
+    resultError,
+    forgetSelection: () => {
+      shownFor = undefined
+    },
+  }
 }

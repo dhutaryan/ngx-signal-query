@@ -49,9 +49,10 @@ export type QueryFunctionContext<TQueryKey extends QueryKey = QueryKey> = {
   queryKey: TQueryKey
   /**
    * Aborted when the fetch is stopped before it's done: `cancelQueries()`,
-   * `removeQueries()` or `clear()` stops it, a refetch replaces it, or no
-   * component shows the query any more. All the attempts of a fetch get the
-   * same signal, and it isn't aborted once the fetch lands or fails.
+   * `removeQueries()`, `resetQueries()` or `clear()` stops it, a refetch
+   * replaces it, or no component shows the query any more. All the attempts of
+   * a fetch get the same signal, and it isn't aborted once the fetch lands or
+   * fails.
    *
    * Reading it says that the request is made with it, as
    * `fetch(url, { signal })` makes one: once no component shows the query,
@@ -216,6 +217,8 @@ export type FetchMeta = {
 /**
  * A query's state, as {@link QueryClient.getQueryState} gives it and a
  * {@link QuerySnapshot} holds it. Its fields have TanStack Query's names.
+ * {@link QueryClient.resetQueries} puts all of them back to what a new query
+ * has, the counts too.
  */
 export type QueryState<TData = unknown, TError = DefaultError> = {
   /** Last successfully resolved data, or `undefined` before the first success. */
@@ -379,8 +382,8 @@ export type WithoutSelect<TOptions> = TOptions & {
  * query's data, and the query as the component left it (see
  * {@link QuerySnapshot}), so it can keep the data only when it fits the new
  * key: the rows of the same filter, but not those of another one. Both are
- * `undefined` while there's no such query. Return `undefined` to show no
- * placeholder.
+ * `undefined` while there's no such query, and once the query on screen is
+ * reset. Return `undefined` to show no placeholder.
  */
 export type PlaceholderDataFunction<
   TData = unknown,
@@ -743,11 +746,12 @@ export type QueryOptions<
   retryOnMount?: QueryBooleanOption<TQueryFnData, TError, TQueryKey>
   /**
    * Seed data to render immediately (treated as already-resolved). It seeds a
-   * query that has no data yet: a new one, or one whose fetch failed before it
-   * had any. A function runs only then; returning `undefined` seeds nothing,
-   * so the query loads as it would without it. {@link QueryClient.query} and
-   * {@link QueryClient.infiniteQuery} seed it too, before `staleTime` decides
-   * whether to fetch, so a fresh seed resolves with no request.
+   * query that has no data: a new one, one that was reset, or one whose fetch
+   * failed before it had any. A function runs only then; returning `undefined`
+   * seeds nothing, so the query loads as it would without it.
+   * {@link QueryClient.query} and {@link QueryClient.infiniteQuery} seed it
+   * too, before `staleTime` decides whether to fetch, so a fresh seed resolves
+   * with no request.
    */
   // undefined by name, for apps that set `exactOptionalPropertyTypes`.
   initialData?: TQueryFnData | (() => TQueryFnData | undefined) | undefined
@@ -783,13 +787,14 @@ export type QueryOptions<
   structuralSharing?: StructuralSharingValue<NoInfer<TQueryFnData>>
   /**
    * Whether the query fetches on its own: when a component starts showing
-   * it, on a key switch, on an invalidation or `refetchQueries()`, on focus
-   * or reconnect, and by polling. Default `true`. Options that turn it `true`
-   * fetch stale data, and `refetch()` fetches whatever it says. A function
-   * is asked at each of these and when the options change, with the query as
-   * it is then, so the query can hold itself back by its own state, such as
-   * a failure that stays until the user retries. Its answer turning `true`
-   * fetches nothing by itself. See {@link QueryBooleanOption}.
+   * it, on a key switch, on an invalidation, `refetchQueries()` or
+   * `resetQueries()`, on focus or reconnect, and by polling. Default `true`.
+   * Options that turn it `true` fetch stale data, and `refetch()` fetches
+   * whatever it says. A function is asked at each of these and when the
+   * options change, with the query as it is then, so the query can hold
+   * itself back by its own state, such as a failure that stays until the user
+   * retries. Its answer turning `true` fetches nothing by itself. See
+   * {@link QueryBooleanOption}.
    */
   enabled?: QueryBooleanOption<TQueryFnData, TError, TQueryKey>
   /**
@@ -950,7 +955,11 @@ export type InStatus<TResult, TValues> = {
     : TResult[K]
 }
 
-/** Reactive result returned by {@link injectQuery}; every field is a signal. */
+/**
+ * Reactive result returned by {@link injectQuery}; every field is a signal.
+ * After {@link QueryClient.resetQueries} they read like a new query's, the
+ * counts too.
+ */
 // It isn't a union by status, while InfiniteQueryResult is, both as in
 // TanStack. An interface couldn't extend a union, nor could a function give the
 // result back with a signal of its own.
@@ -1074,12 +1083,12 @@ export type QueryResult<TData = unknown, TError = DefaultError> = {
    * not for one that starts showing the query after it landed. A page that
    * shows cached data or `initialData` can wait for a fetch of its own with it.
    * A background refetch doesn't turn it back to `false`. A key change does,
-   * until a fetch of the new key lands, and so does the key coming back after
-   * `removeQueries()` or `clear()` dropped it, whatever brings it back. A
-   * component that starts showing cached data fetches it as its
-   * `refetchOnMount` says: by default only if it's stale for its `staleTime`,
-   * always with `'always'`, never with `false`. When it fetches nothing, this
-   * stays `false` until something else fetches the query.
+   * until a fetch of the new key lands, and so do `resetQueries()` and the key
+   * coming back after `removeQueries()` or `clear()` dropped it, whatever
+   * brings it back. A component that starts showing cached data fetches it as
+   * its `refetchOnMount` says: by default only if it's stale for its
+   * `staleTime`, always with `'always'`, never with `false`. When it fetches
+   * nothing, this stays `false` until something else fetches the query.
    */
   isFetchedAfterMount: Signal<boolean>
   /**

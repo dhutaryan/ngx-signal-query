@@ -28,6 +28,7 @@ function stubObserver(): QuerySubscriber<number> {
     asksFor: () => true,
     fetches: () => true,
     structuralSharing: () => true,
+    onReset: () => undefined,
   }
 }
 
@@ -60,6 +61,7 @@ function activeObserver(
     asksFor: () => true,
     fetches: () => true,
     structuralSharing: () => true,
+    onReset: () => undefined,
   }
 }
 
@@ -732,6 +734,7 @@ describe('Query', () => {
           asksFor: () => id === 'a',
           fetches: () => !destroyed && id === 'a',
           structuralSharing: () => false,
+          onReset: () => undefined,
         }
 
         return {
@@ -2316,6 +2319,7 @@ describe('Query', () => {
         asksFor: () => true,
         fetches: () => true,
         structuralSharing: () => sharing,
+        onReset: () => undefined,
       }
     }
 

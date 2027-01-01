@@ -2768,6 +2768,107 @@ describe('QueryClient', () => {
     })
   })
 
+  describe('resetQueries', () => {
+    it('puts a query back to how a new one starts', () => {
+      client.setQueryData(['todos'], 'a')
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => throwError(() => new Error('down')),
+        })
+        .catch(() => undefined)
+      client.invalidateQueries({ queryKey: ['todos'] })
+      client.resetQueries({ queryKey: ['todos'] })
+
+      expect(client.getQueryState(['todos'])).toEqual({
+        data: undefined,
+        dataUpdatedAt: 0,
+        dataUpdateCount: 0,
+        status: 'pending',
+        error: null,
+        errorUpdatedAt: 0,
+        errorUpdateCount: 0,
+        fetchStatus: 'idle',
+        fetchFailureCount: 0,
+        fetchFailureReason: null,
+        fetchMeta: null,
+        isInvalidated: false,
+      })
+    })
+
+    it('resets the queries the filter matches, and every query with no filter', () => {
+      client.setQueryData(['todos'], 'a')
+      client.setQueryData(['todos', 1], 'b')
+      client.setQueryData(['user'], 'Ann')
+
+      const held = (): unknown[] =>
+        client.getQueriesData({}).map(([, data]) => data)
+
+      client.resetQueries({ queryKey: ['todos'], exact: true })
+      expect(held()).toEqual([undefined, 'b', 'Ann'])
+
+      client.resetQueries({ queryKey: ['todos'] })
+      expect(held()).toEqual([undefined, undefined, 'Ann'])
+
+      client.resetQueries()
+      expect(held()).toEqual([undefined, undefined, undefined])
+    })
+
+    it('stops the fetch of a query nobody shows, and whoever waits for it gets a CancelledError', fakeAsync(() => {
+      const response = new Subject<string>()
+      const waiting = settled(
+        client.query({ queryKey: ['todos'], queryFn: () => response }),
+      )
+
+      client.resetQueries({ queryKey: ['todos'] })
+      flushMicrotasks()
+
+      expect(response.observed).toBe(false)
+      expect(waiting.error).toBeInstanceOf(CancelledError)
+      expect(client.isFetching()).toBe(0)
+    }))
+
+    it('forgets how the data it takes away was merged, so a write merges by the default, as into a new query', () => {
+      client.query({
+        queryKey: ['todos'],
+        queryFn: () => of(['a']),
+        structuralSharing: false,
+      })
+      client.resetQueries({ queryKey: ['todos'] })
+
+      const todos = ['b']
+
+      client.setQueryData(['todos'], todos)
+      client.setQueryData(['todos'], ['b'])
+
+      // Equal data keeps its reference, as structuralSharing says by default.
+      expect(client.getQueryData<string[]>(['todos'])).toBe(todos)
+    })
+
+    it('leaves alone a query that a subscriber removes on hearing of the reset of another one', () => {
+      client.setQueryData(['todos'], ['a'])
+      client.setQueryData(['user'], 'Ann')
+
+      const user = mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['user'],
+          queryFn: () => new Subject<string>(),
+          enabled: false,
+        })),
+      )
+
+      client.queryEvents.subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'reset') {
+          client.removeQueries({ queryKey: ['user'] })
+        }
+      })
+      client.resetQueries()
+
+      // The component keeps what it shows, as after any removal.
+      expect(user.created.data()).toBe('Ann')
+    })
+  })
+
   describe('clear', () => {
     it('empties the query cache and the mutation cache', () => {
       const save = TestBed.runInInjectionContext(() =>
@@ -3018,6 +3119,33 @@ describe('QueryClient', () => {
       expect(client.getQueryData(['todos'])).toBeUndefined()
     }))
 
+    it('removes a query nobody shows gcTime after resetQueries stops its fetch', fakeAsync(() => {
+      client
+        .query({
+          queryKey: ['todos'],
+          queryFn: () => new Subject<string>(),
+        })
+        .catch(() => undefined)
+      // The fetch in flight keeps the query for longer than gcTime.
+      tick(6 * 60_000)
+      client.resetQueries()
+
+      tick(5 * 60_000 - 1)
+      expect(client.getQueryState(['todos'])).toBeDefined()
+
+      tick(1)
+      expect(client.getQueryState(['todos'])).toBeUndefined()
+    }))
+
+    it("doesn't put off removing a query that resetQueries finds with no fetch to stop", fakeAsync(() => {
+      client.setQueryData(['todos'], 'v1')
+      tick(3 * 60_000)
+      client.resetQueries()
+      tick(2 * 60_000)
+
+      expect(client.getQueryState(['todos'])).toBeUndefined()
+    }))
+
     describe('with a configured gcTime', () => {
       beforeEach(() => {
         TestBed.resetTestingModule()
@@ -3177,6 +3305,40 @@ describe('QueryClient', () => {
         'updated fetch ["user"]',
       ])
     }))
+
+    it('reports a reset and the fetch after it, and nothing for the fetch that it stops', () => {
+      mountHost(() =>
+        injectQuery(() => ({
+          queryKey: ['todos'],
+          queryFn: () => new Subject<string[]>(),
+        })),
+      )
+
+      const lines = heard()
+
+      client.resetQueries()
+
+      expect(lines).toEqual([
+        'updated reset ["todos"]',
+        'updated fetch ["todos"]',
+      ])
+    })
+
+    // Such as one that keeps a copy of the queries with that meta.
+    it('hands a subscriber the meta of the latest fetch along with a reset', () => {
+      client.query({
+        queryKey: ['todos'],
+        queryFn: () => of(['a']),
+        meta: { persist: true },
+      })
+
+      const metas: unknown[] = []
+
+      client.queryEvents.subscribe((event) => metas.push(event.query.meta))
+      client.resetQueries()
+
+      expect(metas).toEqual([{ persist: true }])
+    })
 
     it('reports data that comes without a fetch as success: a write of setQueryData() or setQueriesData(), and the seed of initialData', () => {
       const lines = heard()
@@ -4475,6 +4637,28 @@ describe('QueryClient', () => {
       fixture.detectChanges()
 
       expect(client.getQueryData(['todos'])).toEqual(['a'])
+    })
+
+    it("resetQueries doesn't re-run the effect as queries enter the cache or load again", () => {
+      const queryFn = jasmine.createSpy('queryFn').and.returnValue(of(['a']))
+
+      @Component({ template: '' })
+      class TodoList {
+        readonly todos = injectQuery(() => ({ queryKey: ['todos'], queryFn }))
+      }
+
+      TestBed.createComponent(TodoList).detectChanges()
+
+      const { fixture, runs } = inEffect(() =>
+        client.resetQueries({ queryKey: ['todos'] }),
+      )
+
+      client.setQueryData(['user'], 'Ann')
+      fixture.detectChanges()
+
+      expect(runs()).toBe(1)
+      // On mount, and once for the effect.
+      expect(queryFn).toHaveBeenCalledTimes(2)
     })
 
     it("clear doesn't remove an entry created after it", () => {

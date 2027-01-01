@@ -513,6 +513,7 @@ describe('infiniteQueryBehavior', () => {
         asksFor: () => !movedOn,
         fetches: () => !movedOn,
         structuralSharing: () => false,
+        onReset: () => undefined,
       }
 
       query.fetch(

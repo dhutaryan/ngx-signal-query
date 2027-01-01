@@ -96,7 +96,7 @@ export class ReportComponent {
 }
 ```
 
-The function is asked each time the query would fetch on its own: when a component starts showing it, on a key switch, on an invalidation or `refetchQueries()`, on focus or reconnect, and at each poll. Its answer turning `true` fetches nothing by itself: a Retry button that calls `report.refetch()` loads the report once, and the success that turns the answer to `true` doesn't fetch it again. Options that turn it `true` still fetch stale data, as with a boolean. `isEnabled()` follows the answer, and polling stops while it's `false`.
+The function is asked each time the query would fetch on its own: when a component starts showing it, on a key switch, on an invalidation, `refetchQueries()` or `resetQueries()`, on focus or reconnect, and at each poll. Its answer turning `true` fetches nothing by itself: a Retry button that calls `report.refetch()` loads the report once, and the success that turns the answer to `true` doesn't fetch it again. Options that turn it `true` still fetch stale data, as with a boolean. `isEnabled()` follows the answer, and polling stops while it's `false`.
 
 A signal that the function reads doesn't start a fetch when it changes either. A condition that should fetch the moment it holds belongs in the options, outside the function: `enabled: this.ready() ? ({ state }) => state.status !== 'error' : false`.
 

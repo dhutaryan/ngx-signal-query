@@ -950,6 +950,66 @@ export class QueryClient {
   }
 
   /**
+   * Puts matching queries back to how a new one starts, and loads the ones on
+   * screen again, such as when the user starts a checkout over or switches to
+   * another account. Their data is gone at once: until the new data lands, a
+   * component shows its loading state, or its `placeholderData`. To keep the
+   * old data on screen meanwhile, use {@link QueryClient.invalidateQueries}.
+   *
+   * A query that was reset is `'pending'`, with no data and no error, isn't
+   * marked stale, and counts as never fetched. While a component shows it with
+   * `initialData`, it gets that again: a function there is asked anew.
+   *
+   * The matches that an enabled component shows are fetched right away, each
+   * once however many components show it, unless it has its `initialData` back
+   * and a component shows that with `staleTime: 'static'`. A match that no
+   * enabled component shows loads like a new query does, once a component
+   * starts showing it or turns `enabled` on. So a query that waits for the
+   * data of another match, as with `enabled`, loads after that one.
+   *
+   * A fetch in flight is stopped. A `query()` call that waits for it gets the
+   * outcome of the new fetch, or a {@link CancelledError} if none starts right
+   * away.
+   *
+   * Resolves once the fetches that start right away have settled, which leaves
+   * out a query that waits for another one. It never rejects: a fetch that
+   * fails shows in its query's `error`.
+   *
+   * @param filters - Which queries to reset; omit to reset all.
+   *
+   * @example
+   * ```ts
+   * protected async startOver(): Promise<void> {
+   *   await this.#client.resetQueries({ queryKey: ['checkout'] })
+   *   this.#router.navigate(['/checkout', 'cart'])
+   * }
+   * ```
+   */
+  resetQueries(filters?: QueryFilters): Promise<void> {
+    return untracked(() => {
+      const queries = this.#cache.findAll(filters)
+
+      // Three passes over all of them, since the options of one query may read
+      // another: the initialData of a detail takes its row from a list, or a
+      // key needs the user's id. First all the old data goes, then every
+      // initialData comes back, and only then are the queries fetched. What an
+      // initialData function throws goes to the app's ErrorHandler, and its
+      // query is fetched without a seed.
+      const restarts = queries.map((query) => query.reset())
+
+      for (const query of queries) {
+        try {
+          query.seed()
+        } catch (error) {
+          this.#app.reportError(error)
+        }
+      }
+
+      return whenAllSettled(restarts.map((restart) => restart()))
+    })
+  }
+
+  /**
    * Empties the cache, e.g. on sign-out: removes every query, as
    * `removeQueries()` with no filters does, and forgets every mutation.
    *
